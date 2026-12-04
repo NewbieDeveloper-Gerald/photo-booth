@@ -91,6 +91,12 @@ contextBridge.exposeInMainWorld('photobooth', {
     return () => ipcRenderer.removeListener('kiosk:exitRequested', listener);
   },
   getActiveEvent: () => ipcRenderer.invoke('session:getActiveEvent'),
+  minimizeBoothWindow: (): Promise<void> => ipcRenderer.invoke('window:minimize'),
+  toggleBoothFullScreen: (): Promise<void> => ipcRenderer.invoke('window:toggleFullScreen'),
+  /** The booth flow (dark guest screens): the Browse grid and the thumbnails it shows. */
+  listBoothGallery: (eventId: string, limit = 60): Promise<Array<{ id: string; sessionId: string; createdAt: string; url: string }>> =>
+    ipcRenderer.invoke('booth:gallery', eventId, limit),
+  saveBoothThumbnail: (outputPath: string, bytes: Uint8Array): Promise<void> => ipcRenderer.invoke('booth:saveThumbnail', outputPath, bytes),
   listEvents: () => ipcRenderer.invoke('event:list'),
   saveEvent: (input: unknown) => ipcRenderer.invoke('event:save', input),
   duplicateEvent: (eventId: string) => ipcRenderer.invoke('event:duplicate', eventId),

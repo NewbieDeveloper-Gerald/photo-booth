@@ -1,0 +1,588 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { BoothTemplateArt } from './BoothTemplateArt';
+import type { BoothGalleryItem, BoothScreen, BoothTemplate } from './booth-types';
+
+export type BoothFlowProps = {
+  screen: BoothScreen;
+  /** The event name shown in the title bar, the footer band and the Browse heading. */
+  eventName: string;
+  eventLogoUrl: string | null;
+  templates: BoothTemplate[];
+  selectedTemplateId: string;
+  onSelectTemplate: (layoutId: string) => void;
+  videoRef: React.RefObject<HTMLVideoElement | null>;
+  cameraReady: boolean;
+  countdown: number | null;
+  flash: boolean;
+  /** The photo just taken, shown for a moment before the next countdown. */
+  lastShotUrl: string | null;
+  currentSlot: number;
+  slotCount: number;
+  capturedSlots: number;
+  finishedUrl: string | null;
+  shareQrUrl: string | null;
+  shareStatus: string;
+  printStatus: string;
+  /** Seconds left before the share screen returns to Start; 0 hides the bar. */
+  shareSecondsLeft: number;
+  busy: boolean;
+  /** The current finished session, so Print and the link actions know what they act on. */
+  sessionId: string;
+  gallery: BoothGalleryItem[];
+  galleryBusy: boolean;
+  recentThumbs: string[];
+  /** The phone-remote QR shown on START, when the operator has switched the remote on. */
+  remoteQrUrl: string | null;
+  menuOpen: boolean;
+  onToggleMenu: () => void;
+  message: string;
+  onStart: () => void;
+  onNext: () => void;
+  onBack: () => void;
+  onDone: () => void;
+  onPrint: (sessionId: string) => void;
+  onSendLink: (sessionId: string, channel: 'email' | 'sms', target: string) => Promise<void>;
+  onOpenBrowse: () => void;
+  onCloseBrowse: () => void;
+  onOpenSettings: () => void;
+  onExit: () => void;
+  onOpenConsent: () => void;
+  onEmergencyUnlock?: () => void;
+};
+
+const CAMERA_GLYPH = (
+  <svg viewBox="0 0 48 36" aria-hidden="true" focusable="false">
+    <rect x="1.5" y="7.5" width="45" height="27" rx="5" fill="none" stroke="currentColor" strokeWidth="3" />
+    <path d="M16 7.5 18.5 2.5h11L32 7.5" fill="none" stroke="currentColor" strokeWidth="3" strokeLinejoin="round" />
+    <circle cx="24" cy="21" r="7.5" fill="none" stroke="currentColor" strokeWidth="3" />
+  </svg>
+);
+
+const ICON_MAIL = (
+  <svg viewBox="0 0 32 24" aria-hidden="true" focusable="false">
+    <rect x="1.5" y="1.5" width="29" height="21" rx="3" fill="none" stroke="currentColor" strokeWidth="2.4" />
+    <path d="m3 4 13 9 13-9" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinejoin="round" />
+  </svg>
+);
+
+const ICON_CHAT = (
+  <svg viewBox="0 0 32 30" aria-hidden="true" focusable="false">
+    <path d="M4 4h24a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H14l-7 6v-6H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinejoin="round" />
+  </svg>
+);
+
+const ICON_PRINT = (
+  <svg viewBox="0 0 32 30" aria-hidden="true" focusable="false">
+    <path d="M8 11V2h16v9" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinejoin="round" />
+    <rect x="2" y="11" width="28" height="12" rx="3" fill="none" stroke="currentColor" strokeWidth="2.4" />
+    <path d="M8 20h16v8H8z" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinejoin="round" />
+  </svg>
+);
+
+const ICON_GEAR = (
+  <svg viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+    <circle cx="16" cy="16" r="5" fill="none" stroke="currentColor" strokeWidth="2.6" />
+    <circle cx="16" cy="16" r="11" fill="none" stroke="currentColor" strokeWidth="2.6" strokeDasharray="3 4.2" />
+  </svg>
+);
+
+const ICON_GRID = (
+  <svg viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+    <g fill="currentColor"><rect x="3" y="3" width="11" height="11" rx="2" /><rect x="18" y="3" width="11" height="11" rx="2" /><rect x="3" y="18" width="11" height="11" rx="2" /><rect x="18" y="18" width="11" height="11" rx="2" /></g>
+  </svg>
+);
+
+const SCREEN_TITLES: Record<BoothScreen, string> = {
+  start: 'START',
+  template: 'START · CHOOSE TEMPLATE',
+  capture: 'START · PHOTO',
+  processing: 'PROCESSING',
+  share: 'SHARE + PRINT',
+  browse: 'BROWSE',
+};
+
+type TitleBarProps = {
+  screen: BoothScreen;
+  eventName: string;
+  menuOpen: boolean;
+  onToggleMenu: () => void;
+  onClose: () => void;
+};
+
+/**
+ * The booth's own title strip. A kiosk window has no OS chrome, so the booth draws one — and its
+ * three buttons are deliberately the only ones a guest can reach: minimise (the booth comes back),
+ * full-screen (still the booth) and close, which the main process turns into the PIN exit prompt.
+ */
+function BoothTitleBar({ screen, eventName, menuOpen, onToggleMenu, onClose }: TitleBarProps): React.JSX.Element {
+  return (
+    <header className="booth-titlebar">
+      <div className="booth-titlebar-brand">
+        <span className="booth-mark" aria-hidden="true">B</span>
+        <span className="booth-titlebar-name">{eventName.toUpperCase()} · {SCREEN_TITLES[screen]}</span>
+      </div>
+      <div className="booth-titlebar-actions">
+        <button type="button" aria-label="Minimise" onClick={() => void window.photobooth?.minimizeBoothWindow()}>
+          <span aria-hidden="true">–</span>
+        </button>
+        <button type="button" aria-label="Toggle full screen" onClick={() => void window.photobooth?.toggleBoothFullScreen()}>
+          <span aria-hidden="true">▢</span>
+        </button>
+        <button type="button" aria-label="Close the booth" className="booth-titlebar-close" onClick={onClose}>
+          <span aria-hidden="true">✕</span>
+        </button>
+        <button
+          type="button"
+          className={`booth-menu-button ${menuOpen ? 'open' : ''}`}
+          aria-label="Booth menu"
+          aria-expanded={menuOpen}
+          onClick={onToggleMenu}
+        >
+          <span aria-hidden="true">⌄</span>
+        </button>
+      </div>
+    </header>
+  );
+}
+
+type StartScreenProps = {
+  eventLogoUrl: string | null;
+  eventName: string;
+  cameraReady: boolean;
+  recentThumbs: string[];
+  /** The remote-control QR: scan it with a phone and the phone becomes the booth's screen. */
+  remoteQrUrl: string | null;
+  menuOpen: boolean;
+  onToggleMenu: () => void;
+  onStart: () => void;
+  onOpenBrowse: () => void;
+  onOpenSettings: () => void;
+  onExit: () => void;
+  onOpenConsent: () => void;
+  message: string;
+};
+
+function StartScreen(props: StartScreenProps): React.JSX.Element {
+  return (
+    <div className="booth-body booth-start">
+      {!props.cameraReady && (
+        <div className="booth-standby"><strong>Waiting for the camera…</strong><span>Ask the operator to check it.</span></div>
+      )}
+      {props.recentThumbs.length > 0 && (
+        <div className="booth-recents" aria-label="Recent sessions">
+          {props.recentThumbs.slice(0, 3).map((url, index) => (
+            <img key={`${url.slice(-24)}-${index}`} src={url} alt="" />
+          ))}
+        </div>
+      )}
+      <button type="button" className="booth-shutter" onClick={props.onStart} aria-label="Start a photo session">
+        {CAMERA_GLYPH}
+      </button>
+      {props.remoteQrUrl && (
+        <figure className="booth-qr">
+          <img src={props.remoteQrUrl} alt="QR code to open the booth's phone remote" />
+          <figcaption>Scan with your camera app to control from your phone</figcaption>
+        </figure>
+      )}
+      {props.message && <p className="booth-message" role="alert">{props.message}</p>}
+      <button type="button" className="booth-consent" onClick={props.onOpenConsent}>
+        Photos are kept on this booth and shared only with your consent
+      </button>
+      {props.menuOpen && (
+        <div className="booth-menu" role="menu">
+          <button type="button" role="menuitem" onClick={props.onOpenBrowse}>{ICON_GRID}<span>Browse photos</span></button>
+          <button type="button" role="menuitem" onClick={props.onOpenSettings}>{ICON_GEAR}<span>Settings</span></button>
+          <button type="button" role="menuitem" onClick={props.onExit}><span aria-hidden="true">⏻</span><span>Exit booth</span></button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+type TemplateScreenProps = {
+  templates: BoothTemplate[];
+  selectedTemplateId: string;
+  onSelectTemplate: (layoutId: string) => void;
+  onNext: () => void;
+  busy: boolean;
+};
+
+/** Choose a template: one big preview of what is picked, a carousel of the rest, one Next. */
+function TemplateScreen({ templates, selectedTemplateId, onSelectTemplate, onNext, busy }: TemplateScreenProps): React.JSX.Element {
+  const track = useRef<HTMLDivElement | null>(null);
+  const selectedIndex = Math.max(0, templates.findIndex((template) => template.id === selectedTemplateId));
+  const selected = templates[selectedIndex] ?? null;
+
+  const step = useCallback((direction: -1 | 1) => {
+    if (templates.length === 0) return;
+    const next = (selectedIndex + direction + templates.length) % templates.length;
+    onSelectTemplate(templates[next]!.id);
+    const card = track.current?.children[next] as HTMLElement | undefined;
+    // jsdom and a few embedded browsers have no scrollIntoView; the carousel still works.
+    card?.scrollIntoView?.({ block: 'nearest', inline: 'center', behavior: 'smooth' });
+  }, [onSelectTemplate, selectedIndex, templates]);
+
+  // Arrow keys work too: the operator's keyboard stays useful on a touch screen booth.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key === 'ArrowLeft') step(-1);
+      if (event.key === 'ArrowRight') step(1);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [step]);
+
+  return (
+    <div className="booth-body booth-template">
+      <div className="booth-template-stage">
+        {selected ? <BoothTemplateArt template={selected} className="booth-art-large" /> : <p className="booth-empty">No templates yet.</p>}
+      </div>
+      <h2 className="booth-heading">Choose a template</h2>
+      <div className="booth-carousel">
+        <button type="button" className="booth-arrow" aria-label="Previous template" onClick={() => step(-1)} disabled={templates.length < 2}>‹</button>
+        <div className="booth-carousel-track" ref={track} role="listbox" aria-label="Templates">
+          {templates.map((template, index) => (
+            <button
+              key={template.id}
+              type="button"
+              role="option"
+              aria-selected={template.id === selectedTemplateId}
+              aria-label={`${template.name}, ${template.boxes.length} photos`}
+              className={`booth-card ${template.id === selectedTemplateId ? 'selected' : ''}`}
+              onClick={() => onSelectTemplate(template.id)}
+              disabled={busy}
+            >
+              <BoothTemplateArt template={template} className="booth-art-card" showNumbers={template.boxes.length <= 4} />
+              <span className="booth-card-name">{index + 1} · {template.pageLabel}</span>
+            </button>
+          ))}
+        </div>
+        <button type="button" className="booth-arrow" aria-label="Next template" onClick={() => step(1)} disabled={templates.length < 2}>›</button>
+      </div>
+      <div className="booth-scroll-hint" aria-hidden="true">
+        <span style={{ width: `${Math.round(((selectedIndex + 1) / Math.max(templates.length, 1)) * 100)}%` }} />
+      </div>
+      <button type="button" className="booth-primary booth-next" onClick={onNext} disabled={busy || !selected}>Next</button>
+      {busy && <p className="booth-hint" role="status">Starting your session…</p>}
+    </div>
+  );
+}
+
+type CaptureScreenProps = {
+  currentSlot: number;
+  slotCount: number;
+  capturedSlots: number;
+  countdown: number | null;
+  flash: boolean;
+  /** The photo just taken, shown for a moment before the next countdown. */
+  lastShotUrl: string | null;
+};
+
+/** Countdown and capture: the whole screen is the picture, so the guest watches themselves. */
+function CaptureScreen({ currentSlot, slotCount, capturedSlots, countdown, flash, lastShotUrl }: CaptureScreenProps): React.JSX.Element {
+  return (
+    <div className="booth-body booth-capture">
+      {lastShotUrl && <img className="booth-last-shot" src={lastShotUrl} alt="The photo just taken" />}
+      <p className="booth-step" aria-live="polite">Photo {currentSlot} of {slotCount}</p>
+      <div className="booth-dots" aria-hidden="true">
+        {Array.from({ length: slotCount }, (_, index) => (
+          <span key={index} className={index < capturedSlots ? 'done' : index === currentSlot - 1 ? 'current' : ''} />
+        ))}
+      </div>
+      {countdown !== null && <div className="booth-countdown" aria-live="assertive">{countdown}</div>}
+      {flash && <div className="booth-flash" aria-hidden="true" />}
+    </div>
+  );
+}
+
+/** Processing: the layout is being drawn and saved. Short, but never a silent blank screen. */
+function ProcessingScreen({ busy }: { busy: boolean }): React.JSX.Element {
+  return (
+    <div className="booth-body booth-processing" role="status" aria-live="polite">
+      <div className="booth-spinner" aria-hidden="true" />
+      <h2 className="booth-heading">Putting your photos together…</h2>
+      <p className="booth-hint">{busy ? 'Saving your print. Please stay for a moment.' : 'Almost done.'}</p>
+    </div>
+  );
+}
+
+/** How long the Share screen waits before it goes back to Start. One number, one place. */
+export const SHARE_SECONDS = 30;
+
+type ContactPromptProps = {
+  channel: 'email' | 'sms';
+  busy: boolean;
+  error: string;
+  onCancel: () => void;
+  onSubmit: (value: string) => void;
+};
+
+/** Email or phone, on a keyboard a guest can actually use: big field, one button, one way back. */
+function ContactPrompt({ channel, busy, error, onCancel, onSubmit }: ContactPromptProps): React.JSX.Element {
+  const [value, setValue] = useState('');
+  const label = channel === 'email' ? 'Email address' : 'Mobile number';
+  const valid = channel === 'email' ? /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(value.trim()) : /^\+?[0-9 ]{7,16}$/.test(value.trim());
+  return (
+    <div className="booth-dialog-backdrop" role="dialog" aria-modal="true" aria-label={`Send the photo by ${channel === 'email' ? 'email' : 'SMS'}`}>
+      <form
+        className="booth-dialog"
+        onSubmit={(event) => { event.preventDefault(); if (valid && !busy) onSubmit(value.trim()); }}
+      >
+        <h2>{channel === 'email' ? 'Where should we email it?' : 'Which number should get it?'}</h2>
+        <label>
+          {label}
+          <input
+            autoFocus
+            type={channel === 'email' ? 'email' : 'tel'}
+            inputMode={channel === 'email' ? 'email' : 'tel'}
+            value={value}
+            onChange={(event) => setValue(event.target.value)}
+            placeholder={channel === 'email' ? 'name@example.com' : '+63 900 000 0000'}
+            aria-label={label}
+          />
+        </label>
+        {error && <p className="booth-error" role="alert">{error}</p>}
+        <div className="booth-dialog-actions">
+          <button type="button" className="booth-secondary" onClick={onCancel} disabled={busy}>Cancel</button>
+          <button type="submit" className="booth-primary" disabled={!valid || busy}>{busy ? 'Sending…' : 'Send'}</button>
+        </div>
+        <p className="booth-hint">We use it once, for this photo. It is not added to a mailing list.</p>
+      </form>
+    </div>
+  );
+}
+
+type ShareScreenProps = {
+  finishedUrl: string | null;
+  shareQrUrl: string | null;
+  shareStatus: string;
+  printStatus: string;
+  secondsLeft: number;
+  sessionId: string;
+  busy: boolean;
+  message: string;
+  onPrint: (sessionId: string) => void;
+  onSendLink: (sessionId: string, channel: 'email' | 'sms', target: string) => Promise<void>;
+  onDone: () => void;
+};
+
+/** Share + print: the finished layout, the three things a guest actually wants, and a way out. */
+function ShareScreen(props: ShareScreenProps): React.JSX.Element {
+  const [channel, setChannel] = useState<'email' | 'sms' | null>(null);
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState('');
+
+  const send = async (target: string): Promise<void> => {
+    if (!channel) return;
+    setSending(true);
+    setError('');
+    try {
+      await props.onSendLink(props.sessionId, channel, target);
+      setChannel(null);
+    } catch (sendError) {
+      setError(sendError instanceof Error ? sendError.message : 'It could not be sent. Ask the operator.');
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const percent = Math.max(0, Math.min(100, (props.secondsLeft / SHARE_SECONDS) * 100));
+
+  return (
+    <div className="booth-body booth-share">
+      <div className="booth-timer" aria-hidden="true"><span style={{ width: `${percent}%` }} /></div>
+      {props.finishedUrl && <img className="booth-corner-thumb" src={props.finishedUrl} alt="Your finished print" />}
+      <div className="booth-share-stage">
+        {props.finishedUrl ? <img className="booth-final" src={props.finishedUrl} alt="Your finished layout" /> : <p className="booth-empty">Your layout is still saving…</p>}
+      </div>
+      <div className="booth-share-actions">
+        <button type="button" className="booth-action" onClick={() => setChannel('email')} disabled={props.busy}>
+          <span className="booth-action-dot mail">{ICON_MAIL}</span><span>Email</span>
+        </button>
+        <button type="button" className="booth-action" onClick={() => setChannel('sms')} disabled={props.busy}>
+          <span className="booth-action-dot sms">{ICON_CHAT}</span><span>SMS</span>
+        </button>
+        <button type="button" className="booth-action" onClick={() => props.onPrint(props.sessionId)} disabled={props.busy}>
+          <span className="booth-action-dot print">{ICON_PRINT}</span><span>Print</span>
+        </button>
+      </div>
+      <button type="button" className="booth-primary booth-done" onClick={props.onDone}>Done</button>
+      <div className="booth-share-status">
+        {props.shareQrUrl && <img className="booth-share-qr" src={props.shareQrUrl} alt="QR code to download your photos" />}
+        {props.printStatus && <p role="status">{props.printStatus}</p>}
+        {props.shareStatus && <p>{props.shareStatus}</p>}
+        {props.message && <p className="booth-error" role="alert">{props.message}</p>}
+      </div>
+      {channel && (
+        <ContactPrompt
+          channel={channel}
+          busy={sending}
+          error={error}
+          onCancel={() => { setChannel(null); setError(''); }}
+          onSubmit={(value) => void send(value)}
+        />
+      )}
+    </div>
+  );
+}
+
+type BrowseScreenProps = {
+  eventName: string;
+  gallery: BoothGalleryItem[];
+  galleryBusy: boolean;
+  busy: boolean;
+  onBack: () => void;
+  onPrint: (sessionId: string) => void;
+  onSendLink: (sessionId: string, channel: 'email' | 'sms', target: string) => Promise<void>;
+};
+
+/** Browse: every finished layout of this event, newest first, five across. */
+function BrowseScreen({ eventName, gallery, galleryBusy, busy, onBack, onPrint, onSendLink }: BrowseScreenProps): React.JSX.Element {
+  const [open, setOpen] = useState<BoothGalleryItem | null>(null);
+  const [channel, setChannel] = useState<'email' | 'sms' | null>(null);
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState('');
+
+  const send = async (target: string): Promise<void> => {
+    if (!channel || !open) return;
+    setSending(true);
+    setError('');
+    try {
+      await onSendLink(open.sessionId, channel, target);
+      setChannel(null);
+    } catch (sendError) {
+      setError(sendError instanceof Error ? sendError.message : 'It could not be sent.');
+    } finally {
+      setSending(false);
+    }
+  };
+
+  return (
+    <div className="booth-body booth-browse">
+      <header className="booth-browse-head">
+        <button type="button" className="booth-back" onClick={onBack} aria-label="Back to the booth">←</button>
+        <h2>{eventName}</h2>
+        <span className="booth-browse-count">{gallery.length} {gallery.length === 1 ? 'photo' : 'photos'}</span>
+      </header>
+      {galleryBusy && <p className="booth-hint" role="status">Loading the gallery…</p>}
+      {!galleryBusy && gallery.length === 0 && <p className="booth-empty">No finished photos for this event yet.</p>}
+      <div className="booth-grid">
+        {gallery.map((item) => (
+          <button key={item.id} type="button" className="booth-grid-item" onClick={() => setOpen(item)} aria-label={`Photo from ${new Date(item.createdAt).toLocaleTimeString()}`}>
+            <img src={item.url} alt="" loading="lazy" />
+          </button>
+        ))}
+      </div>
+      {open && (
+        <div className="booth-dialog-backdrop" role="dialog" aria-modal="true" aria-label="Selected photo">
+          <div className="booth-dialog booth-dialog-wide">
+            <img className="booth-dialog-photo" src={open.url} alt="Selected photo" />
+            <div className="booth-dialog-actions">
+              <button type="button" className="booth-secondary" onClick={() => { setOpen(null); setChannel(null); }}>Close</button>
+              <button type="button" className="booth-secondary" onClick={() => setChannel('email')} disabled={busy}>Email</button>
+              <button type="button" className="booth-secondary" onClick={() => setChannel('sms')} disabled={busy}>SMS</button>
+              <button type="button" className="booth-primary" onClick={() => onPrint(open.sessionId)} disabled={busy}>Print</button>
+            </div>
+          </div>
+          {channel && (
+            <ContactPrompt channel={channel} busy={sending} error={error} onCancel={() => { setChannel(null); setError(''); }} onSubmit={(value) => void send(value)} />
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * The booth flow: six screens, one live camera, nothing else. It is deliberately a plain props
+ * component — the session, the camera and the printer live in the app — so every screen here can
+ * be tested by handing it a state and watching what it does.
+ */
+export function BoothFlow(props: BoothFlowProps): React.JSX.Element {
+  const { screen } = props;
+  const cameraVisible = screen === 'start' || screen === 'capture' || screen === 'template';
+
+  return (
+    <div className={`booth-flow booth-flow-${screen}`}>
+      <video
+        ref={props.videoRef}
+        className={`booth-video ${cameraVisible ? 'visible' : 'hidden'}`}
+        autoPlay
+        playsInline
+        muted
+        aria-label="Mirrored live camera preview"
+      />
+      <div className="booth-scrim" aria-hidden="true" />
+      <BoothTitleBar
+        screen={screen}
+        eventName={props.eventName}
+        menuOpen={props.menuOpen}
+        onToggleMenu={props.onToggleMenu}
+        onClose={() => { window.close(); }}
+      />
+      {screen === 'start' && (
+        <StartScreen
+          eventLogoUrl={props.eventLogoUrl}
+          eventName={props.eventName}
+          cameraReady={props.cameraReady}
+          recentThumbs={props.recentThumbs}
+          remoteQrUrl={props.remoteQrUrl}
+          menuOpen={props.menuOpen}
+          onToggleMenu={props.onToggleMenu}
+          onStart={props.onStart}
+          onOpenBrowse={props.onOpenBrowse}
+          onOpenSettings={props.onOpenSettings}
+          onExit={props.onExit}
+          onOpenConsent={props.onOpenConsent}
+          message={props.message}
+        />
+      )}
+      {screen === 'template' && (
+        <TemplateScreen
+          templates={props.templates}
+          selectedTemplateId={props.selectedTemplateId}
+          onSelectTemplate={props.onSelectTemplate}
+          onNext={props.onNext}
+          busy={props.busy}
+        />
+      )}
+      {screen === 'capture' && (
+        <CaptureScreen
+          currentSlot={props.currentSlot}
+          slotCount={props.slotCount}
+          capturedSlots={props.capturedSlots}
+          countdown={props.countdown}
+          flash={props.flash}
+          lastShotUrl={props.lastShotUrl}
+        />
+      )}
+      {screen === 'processing' && <ProcessingScreen busy={props.busy} />}
+      {screen === 'share' && (
+        <ShareScreen
+          finishedUrl={props.finishedUrl}
+          shareQrUrl={props.shareQrUrl}
+          shareStatus={props.shareStatus}
+          printStatus={props.printStatus}
+          secondsLeft={props.shareSecondsLeft}
+          sessionId={props.sessionId}
+          busy={props.busy}
+          message={props.message}
+          onPrint={props.onPrint}
+          onSendLink={props.onSendLink}
+          onDone={props.onDone}
+        />
+      )}
+      {screen === 'browse' && (
+        <BrowseScreen
+          eventName={props.eventName}
+          gallery={props.gallery}
+          galleryBusy={props.galleryBusy}
+          busy={props.busy}
+          onBack={props.onCloseBrowse}
+          onPrint={props.onPrint}
+          onSendLink={props.onSendLink}
+        />
+      )}
+    </div>
+  );
+}
