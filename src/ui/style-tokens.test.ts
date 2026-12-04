@@ -15,7 +15,7 @@ function rootBlock(): string {
 
 function rootTokens(): Map<string, string> {
   const tokens = new Map<string, string>();
-  for (const match of rootBlock().matchAll(/(--[a-z-]+):(#[0-9a-fA-F]{3,8})/g)) tokens.set(match[1]!, match[2]!.toLowerCase());
+  for (const match of rootBlock().matchAll(/(--[a-z0-9-]+):(#[0-9a-fA-F]{3,8})/g)) tokens.set(match[1]!, match[2]!.toLowerCase());
   return tokens;
 }
 
@@ -35,10 +35,10 @@ describe('booth theme tokens', () => {
   const tokens = rootTokens();
 
   it('declares every token the stylesheet uses', () => {
-    const declared = new Set([...rootBlock().matchAll(/(--[a-z-]+):/g)].map((match) => match[1]!));
+    const declared = new Set([...rootBlock().matchAll(/(--[a-z0-9-]+):/g)].map((match) => match[1]!));
     // An event's brand colours are set on the root at runtime (`--event-primary`), so they are
     // never declared here; they always come with a fallback, which is what the second group is.
-    const bare = [...css.matchAll(/var\((--[a-z-]+)\)/g)].map((match) => match[1]!);
+    const bare = [...css.matchAll(/var\((--[a-z0-9-]+)\)/g)].map((match) => match[1]!);
     expect([...new Set(bare)].filter((name) => !declared.has(name))).toEqual([]);
   });
 
@@ -70,6 +70,30 @@ describe('booth theme tokens', () => {
     // must not be used on it.
     expect(luminance(tokens.get('--stage')!)).toBeLessThan(0.1);
     expect(luminance(tokens.get('--page')!)).toBeGreaterThan(0.8);
+  });
+
+  it('keeps the booth screens readable in the dark', () => {
+    const failures: string[] = [];
+    for (const ink of ['--booth-ink', '--booth-ink-soft']) {
+      for (const surface of ['--booth-bg', '--booth-panel']) {
+        const ratio = contrast(tokens.get(ink)!, tokens.get(surface)!);
+        if (ratio < 4.5) failures.push(`${ink} on ${surface}: ${ratio.toFixed(2)}`);
+      }
+    }
+    expect(failures).toEqual([]);
+    expect(contrast(tokens.get('--booth-accent-ink')!, tokens.get('--booth-accent')!)).toBeGreaterThanOrEqual(4.5);
+    expect(luminance(tokens.get('--booth-bg')!)).toBeLessThan(0.1);
+  });
+
+  it('keeps the slot numbers readable on all four slot colours', () => {
+    const failures: string[] = [];
+    for (const slot of ['--booth-slot-1', '--booth-slot-2', '--booth-slot-3']) {
+      const ratio = contrast(tokens.get('--booth-slot-ink')!, tokens.get(slot)!);
+      if (ratio < 4.5) failures.push(`${slot}: ${ratio.toFixed(2)}`);
+    }
+    const fourth = contrast(tokens.get('--booth-slot-4-ink')!, tokens.get('--booth-slot-4')!);
+    if (fourth < 4.5) failures.push(`--booth-slot-4: ${fourth.toFixed(2)}`);
+    expect(failures).toEqual([]);
   });
 
   it('keeps the lines visible but quiet', () => {

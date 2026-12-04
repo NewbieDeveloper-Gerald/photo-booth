@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { openDatabase } from '../../storage/database/connection';
 import { getConfiguredStoragePaths } from '../../storage/database/storage-paths';
 import path from 'node:path';
@@ -79,4 +80,64 @@ export async function savePrintSheet(userDataPath: string, sessionIdValue: unkno
   try { outputDatabase.prepare('INSERT INTO outputs (id, session_id, output_path, kind, width, height) VALUES (?, ?, ?, ?, ?, ?)').run(randomUUID(), sessionIdValue, outputPath, `print-sheet-${session.layout_id}`, widthValue, heightValue); }
   finally { outputDatabase.close(); }
   return outputPath;
+}
+
+/** One finished layout in the booth's own gallery: the grid a guest scrolls on the screen. */
+export type BoothGalleryEntry = { id: string; sessionId: string; thumbnailPath: string | null; createdAt: string };
+
+/**
+ * The Browse screen (booth flow). Newest first, one row per finished layout of the active event;
+ * the thumbnail sits next to the output with a `thumb-` prefix, so a gallery of a hundred sessions
+ * is a hundred small files rather than a hundred decodes of a 4 × 6 print.
+ */
+export function listBoothGallery(userDataPath: string, eventIdValue: unknown, limitValue: unknown): BoothGalleryEntry[] {
+  if (typeof eventIdValue !== 'string' || !/^[0-9a-z-]{8,}$/i.test(eventIdValue)) throw new Error('Invalid event id');
+  const limit = Number.isInteger(limitValue) ? Math.min(Math.max(limitValue as number, 1), 200) : 60;
+  const database = openDatabase(userDataPath);
+  try {
+    const rows = database.prepare(`
+      SELECT o.id AS id, o.session_id AS session_id, o.output_path AS output_path, s.created_at AS created_at
+      FROM outputs o
+      JOIN sessions s ON s.id = o.session_id
+      WHERE s.event_id = ? AND s.status = 'completed' AND o.kind LIKE 'finished-%'
+      ORDER BY s.created_at DESC, o.id DESC
+      LIMIT ?
+    `).all(eventIdValue, limit) as Array<{ id: string; session_id: string; output_path: string; created_at: string }>;
+    return rows.map((row) => ({
+      id: row.id,
+      sessionId: row.session_id,
+      thumbnailPath: path.join(path.dirname(row.output_path), `thumb-${path.basename(row.output_path)}`),
+      createdAt: row.created_at,
+    }));
+  } finally {
+    database.close();
+  }
+}
+
+/**
+ * Saves the small preview the Browse grid shows. It is derived from the finished layout the guest
+ * has just approved, so it can never disagree with the print — and it is skipped silently when the
+ * output is not where the booth thinks it is, because a gallery must never fail a session.
+ */
+export async function saveSessionThumbnail(userDataPath: string, outputPathValue: unknown, data: unknown): Promise<string | null> {
+  if (typeof outputPathValue !== 'string') throw new Error('Invalid output path');
+  const bytes = toPhotoBuffer(data);
+  const paths = getConfiguredStoragePaths(userDataPath);
+  const outputPath = ensureInside(paths.photosDirectory, outputPathValue);
+  const folder = path.dirname(outputPath);
+  const thumbnailPath = ensureInside(folder, path.join(folder, `thumb-${path.basename(outputPath)}`));
+  await writeAtomically(thumbnailPath, bytes);
+  return thumbnailPath;
+}
+
+/** Reads one thumbnail for the gallery grid; null when the file has gone (cleaned up or deleted). */
+export async function readSessionThumbnail(userDataPath: string, thumbnailPathValue: unknown): Promise<Uint8Array | null> {
+  if (typeof thumbnailPathValue !== 'string') return null;
+  const paths = getConfiguredStoragePaths(userDataPath);
+  const file = ensureInside(paths.photosDirectory, thumbnailPathValue);
+  try {
+    return new Uint8Array(await readFile(file));
+  } catch {
+    return null;
+  }
 }

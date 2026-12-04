@@ -10,6 +10,7 @@ import { cameraErrorMessage } from '../features/capture/domain/camera-messages';
 import { blobToBytes, bytesToJpegBlob } from '../shared/dom/blob';
 import { saveGuestDownloadCopy, type GuestCopyWatermark } from '../renderer/lib/guest-download-copy';
 import { loadImageElement } from '../renderer/lib/load-image';
+import { makeBoothThumbnail } from '../renderer/lib/booth-thumbnail';
 import { useIdleTimeout } from '../renderer/hooks/useIdleTimeout';
 import { readPreference, savePreference } from '../renderer/lib/preferences';
 import { ConsentDialog } from '../renderer/components/ConsentDialog';
@@ -19,6 +20,9 @@ import { ReviewSection } from '../renderer/components/ReviewSection';
 import { SlotProgress } from '../renderer/components/SlotProgress';
 import { TemplateEditor } from '../renderer/components/TemplateEditor';
 import { UploadQueueCard } from '../renderer/components/UploadQueueCard';
+import { BoothFlow, SHARE_SECONDS } from '../renderer/booth/BoothFlow';
+import { templateToBooth } from '../renderer/booth/booth-templates';
+import type { BoothGalleryItem } from '../renderer/booth/booth-types';
 import { ConfirmAction } from '../renderer/components/ConfirmAction';
 import { RetentionNote } from '../renderer/components/RetentionNote';
 import { GuestLayoutField } from '../renderer/components/GuestLayoutField';
@@ -72,7 +76,8 @@ const resolutionOptions: Array<{ value: CameraResolution; label: string }> = [
   { value: '1920x1080', label: 'Full HD · 1920 × 1080' },
   { value: '3840x2160', label: '4K · 3840 × 2160' },
 ];
-type Screen = 'ready' | 'capturing' | 'review' | 'finished';
+/** The booth flow adds three guest steps to the three the operator screen already had. */
+type Screen = 'ready' | 'template' | 'capturing' | 'processing' | 'review' | 'finished' | 'browse';
 type ReviewImage = { slotNumber: number; photoId: string; url: string };
 
 function App(): React.JSX.Element {
@@ -106,7 +111,8 @@ function App(): React.JSX.Element {
   const [cameras, setCameras] = useState<CameraInfo[]>([]);
   const [selectedCameraId, setSelectedCameraId] = useState('');
   const [resolution, setResolution] = useState<CameraResolution>('best');
-  const [countdownSeconds, setCountdownSeconds] = useState(3);
+  // 10 seconds: long enough for a group to get into frame, short enough to keep a queue moving.
+  const [countdownSeconds, setCountdownSeconds] = useState(10);
   const [countdown, setCountdown] = useState<number | null>(null);
   const [status, setStatus] = useState('Checking for cameras…');
   const [errorMessage, setErrorMessage] = useState('');
@@ -176,6 +182,14 @@ function App(): React.JSX.Element {
   const [helpOpen, setHelpOpen] = useState(false);
   /** F22: the tablet guest screen — its switch, its link and how many tablets are watching. */
   const [remoteInfo, setRemoteInfo] = useState<RemoteServerInfo | null>(null);
+  // The booth flow's own state: the menu, the Browse grid, the share timer and the phone QR.
+  const [boothMenuOpen, setBoothMenuOpen] = useState(false);
+  const [gallery, setGallery] = useState<BoothGalleryItem[]>([]);
+  const [galleryBusy, setGalleryBusy] = useState(false);
+  const [shareSecondsLeft, setShareSecondsLeft] = useState(SHARE_SECONDS);
+  const [remoteQrUrl, setRemoteQrUrl] = useState('');
+  /** The white flash is an instant, not a state: it is on for one frame's worth of time. */
+  const [boothFlash, setBoothFlash] = useState(false);
   const [remoteError, setRemoteError] = useState('');
   const [exitPrompt, setExitPrompt] = useState(false);
   const [exitPin, setExitPin] = useState('');
@@ -699,7 +713,9 @@ function App(): React.JSX.Element {
       setStatus(`Get ready for photo ${slotNumber} of ${totalSlots}…`);
       if (!await runCountdown()) return;
       try {
+        setBoothFlash(true);
         await saveCapturedSlot(activeSessionId, slotNumber);
+        window.setTimeout(() => setBoothFlash(false), 180);
         setStatus(`Photo ${slotNumber} saved`);
         await wait(CAPTURE_REVIEW_PAUSE_MS);
         if (sequenceCancelled.current) return;
@@ -717,20 +733,32 @@ function App(): React.JSX.Element {
     }
     await captureBurst();
     setCurrentSlot(0);
-    setStatus('Review your photos');
-    setScreen('review');
     resetActivity();
-    await loadReviewSession(activeSessionId);
+    const record = await loadReviewSession(activeSessionId);
     await refreshUnfinishedSessions();
+    if (adminLocked) {
+      // The booth flow has no review screen: the guest chose the template before shooting, so the
+      // next thing they see is the finished print. The operator screen keeps the review step.
+      setScreen('processing');
+      setStatus('Building your layout…');
+      await handleContinue(record);
+    } else {
+      setStatus('Review your photos');
+      setScreen('review');
+    }
   };
 
-  const handleStartSession = async (): Promise<void> => {
+  /** START → CHOOSE TEMPLATE. The session itself begins when the guest taps Next. */
+  const handleStartSession = (): void => {
     if (!pinConfigured) { setErrorMessage('Set an admin PIN before starting guest sessions.'); return; }
     if (!cameraReady || !window.photobooth) {
       setErrorMessage(!cameraReady ? 'Connect a camera before starting a session.' : 'Start a session in the desktop app.');
       return;
     }
-    setConsentOpen(true);
+    if (unfinishedSessions.length > 0) { setErrorMessage('A session needs the operator. Please ask.'); return; }
+    setErrorMessage('');
+    setBoothMenuOpen(false);
+    setScreen('template');
   };
 
   const confirmConsentAndStart = async (): Promise<void> => {
@@ -1070,13 +1098,68 @@ function App(): React.JSX.Element {
     return window.photobooth.sendSessionLink(sessionId, channel, target);
   };
 
-  const handleContinue = async (): Promise<void> => {
-    if (!reviewRecord || !sessionId || !window.photobooth || !event) return;
+  /** Saves the small copy the Browse grid draws; a failure here must never touch the session. */
+  const saveBoothThumbnail = async (outputPath: string, blob: Blob): Promise<void> => {
+    if (!window.photobooth) return;
+    await window.photobooth.saveBoothThumbnail(outputPath, await makeBoothThumbnail(blob));
+  };
+
+  /** The booth flow's link button, for whichever session the guest is looking at. */
+  const sendLinkFor = async (targetSession: string, channel: 'email' | 'sms', target: string): Promise<void> => {
+    if (!window.photobooth) throw new Error('Sending the link needs the desktop app.');
+    const outcome = await window.photobooth.sendSessionLink(targetSession, channel, target);
+    setShareStatus(`Sent to ${outcome.maskedTarget} · ${outcome.detail}`);
+  };
+
+  /** The Browse grid and the three thumbnails on START, read from the event's own folder. */
+  const refreshBoothGallery = useCallback(async (): Promise<void> => {
+    const bridge = window.photobooth;
+    if (!bridge || !event) { setGallery([]); return; }
+    setGalleryBusy(true);
+    try { setGallery(await bridge.listBoothGallery(event.id, 60)); }
+    catch { setGallery([]); }
+    finally { setGalleryBusy(false); }
+  }, [event]);
+
+  // The gallery is re-read whenever the booth lands on START or Browse, so a session finished a
+  // second ago is already in the grid — and one deleted by the retention sweep is already gone.
+  useEffect(() => {
+    if (screen === 'ready' || screen === 'browse') void refreshBoothGallery();
+  }, [screen, refreshBoothGallery]);
+
+  // The phone remote (F22): when the operator has it on, START shows the code to scan.
+  useEffect(() => {
+    let cancelled = false;
+    if (!remoteInfo?.enabled || !remoteInfo.url) { setRemoteQrUrl(''); return undefined; }
+    void QRCode.toDataURL(remoteInfo.url, { width: 240, margin: 1, errorCorrectionLevel: 'M' })
+      .then((url) => { if (!cancelled) setRemoteQrUrl(url); })
+      .catch(() => { if (!cancelled) setRemoteQrUrl(''); });
+    return () => { cancelled = true; };
+  }, [remoteInfo?.enabled, remoteInfo?.url]);
+
+  // SHARE + PRINT runs on a clock: the thin bar at the top is the time left before START returns.
+  const returnToReadyRef = useRef<() => void>(() => undefined);
+  useEffect(() => {
+    if (screen !== 'finished' || !adminLocked) return undefined;
+    setShareSecondsLeft(SHARE_SECONDS);
+    const timer = window.setInterval(() => setShareSecondsLeft((left) => Math.max(0, left - 1)), 1000);
+    return () => window.clearInterval(timer);
+  }, [screen, adminLocked]);
+
+  useEffect(() => {
+    if (screen !== 'finished' || !adminLocked || shareSecondsLeft > 0) return;
+    returnToReadyRef.current();
+  }, [screen, adminLocked, shareSecondsLeft]);
+
+  const handleContinue = async (recordOverride?: SessionRecord): Promise<void> => {
+    // The booth flow hands in the record it has just loaded, so the build never runs on a stale state.
+    const record = recordOverride ?? reviewRecord;
+    if (!record || !sessionId || !window.photobooth || !event) return;
     setBusy(true);
     setErrorMessage('');
     setStatus('Building your layout…');
     try {
-      const template = await loadLayoutDocument(reviewRecord.layoutId);
+      const template = await loadLayoutDocument(record.layoutId);
       let nextShareUrl = '';
       let qrDataUrl = '';
       if (downloadBaseUrl) {
@@ -1088,12 +1171,15 @@ function App(): React.JSX.Element {
           setShareStatus(`Link expires ${new Date(link.expiresAt).toLocaleDateString()}`);
         } catch (error) { setShareStatus(toErrorMessage(error, 'QR downloads are not available.')); }
       } else setShareStatus('Set the public HTTPS download URL on the start screen to enable QR downloads.');
-      const blob = await renderTemplateLayout(window.photobooth, reviewRecord, template, {
+      const blob = await renderTemplateLayout(window.photobooth, record, template, {
         eventName: event.name, qrDataUrl: qrDataUrl || undefined,
         branding: { primaryColor: event.primaryColor, accentColor: event.accentColor, thankYouText: event.thankYouText, logoDataUrl: eventLogoDataUrl },
         photoFilter: sessionFilterId,
       });
       const savedPath = await window.photobooth.saveSessionOutput(sessionId, await blobToBytes(blob), template.page.widthPx, template.page.heightPx);
+      // The Browse grid shows a small copy of this finish, so a hundred sessions are a hundred
+      // small files rather than a hundred decodes of a 4 × 6 print.
+      void saveBoothThumbnail(savedPath, blob).catch(() => undefined);
       // A strip is paired with a second copy on one 4 × 6 sheet (F18) so printing needs only
       // one cut. If pairing fails the strip still prints on its own, so the guest is not held up.
       if (template.page.id === '2x6-strip') {
@@ -1114,7 +1200,12 @@ function App(): React.JSX.Element {
       else setPrintStatus(autoPrint.status);
       // F23: the animated extra is the last thing built, so it can never delay the print.
       await saveAnimationFor(sessionId, event.animatedOutput);
-    } catch (error) { setErrorMessage(toErrorMessage(error, 'Could not build the finished layout. Your photos are safe.')); }
+    } catch (error) {
+      setErrorMessage(toErrorMessage(error, 'Could not build the finished layout. Your photos are safe.'));
+      // A guest must never be left on a spinner: back to START, where the message is visible and
+      // the operator can be called over.
+      if (adminLocked) setScreen('ready');
+    }
     finally { setBusy(false); }
   };
 
@@ -1130,12 +1221,17 @@ function App(): React.JSX.Element {
     setFinalOutputUrl((current) => { if (current) URL.revokeObjectURL(current); return ''; });
     setPhotoPreviewUrl((current) => { if (current) URL.revokeObjectURL(current); return ''; });
     setErrorMessage('');
+    setBoothMenuOpen(false);
+    setShareSecondsLeft(SHARE_SECONDS);
+    setGalleryBusy(false);
     setStatus('Camera is ready');
     // The loop comes back after every session, so the next guest sees the invite (F19). In
     // operator mode the settings stay put; the next idle minute brings the loop back.
     setAttractVisible(Boolean(event?.attractEnabled) && (pinConfigured || adminLocked));
     void refreshUnfinishedSessions();
   };
+  // The share timer runs outside the render that defines this, so it is read through a ref.
+  returnToReadyRef.current = returnToReady;
 
   const handleAddAttractMedia = async (): Promise<void> => {
     const bridge = window.photobooth;
@@ -1388,6 +1484,9 @@ function App(): React.JSX.Element {
   /** Booth mode: the guest screens take the whole screen and the operator panel goes away. */
   const lockGuestMode = (): void => {
     setAdminLocked(true);
+    // Locking always lands on the booth's own START screen, never mid-flow.
+    setScreen('ready');
+    setBoothMenuOpen(false);
     setShowUnlock(false);
     setPinDraft('');
     setPinConfirm('');
@@ -1438,6 +1537,17 @@ function App(): React.JSX.Element {
     return () => window.removeEventListener('keydown', onKeyDown);
   });
 
+  // The six guest screens, mapped from the three the operator screen already had.
+  const boothScreen = screen === 'ready' ? 'start'
+    : screen === 'template' ? 'template'
+      : screen === 'capturing' ? 'capture'
+        : screen === 'processing' ? 'processing'
+          : screen === 'browse' ? 'browse' : 'share';
+  const boothTemplates = useMemo(() => layoutChoices.flatMap((summary) => {
+    const document = layoutDocuments[summary.id];
+    return document ? [templateToBooth(document, event?.name ?? null)] : [];
+  }), [layoutChoices, layoutDocuments, event?.name]);
+
   return (
     <main className={`booth-app${adminLocked ? ' kiosk' : ''}`} style={{ '--event-primary': event?.primaryColor ?? DEFAULT_PRIMARY_COLOR, '--event-accent': event?.accentColor ?? DEFAULT_ACCENT_COLOR } as React.CSSProperties}>
       {!adminLocked && <header className="topbar">
@@ -1447,7 +1557,48 @@ function App(): React.JSX.Element {
           <span className={`connection-dot ${cameraReady ? 'online' : ''}`} />{status}
         </div>
       </header>}
-      <section className="workspace">
+      <section className={`workspace${adminLocked ? ' booth-workspace' : ''}`}>
+        {adminLocked ? <BoothFlow
+          screen={boothScreen}
+          eventName={event?.name ?? 'Boothwright'}
+          eventLogoUrl={eventLogoDataUrl}
+          templates={boothTemplates}
+          selectedTemplateId={selectedLayoutId}
+          onSelectTemplate={setSelectedLayoutId}
+          videoRef={videoRef}
+          cameraReady={cameraReady}
+          countdown={countdown}
+          flash={boothFlash}
+          lastShotUrl={photoPreviewUrl || null}
+          currentSlot={currentSlot}
+          slotCount={slotCount}
+          capturedSlots={capturedSlots.size}
+          finishedUrl={finalOutputUrl || null}
+          shareQrUrl={shareQrDataUrl || null}
+          shareStatus={shareStatus}
+          printStatus={printStatus}
+          shareSecondsLeft={shareSecondsLeft}
+          busy={busy || isBusy}
+          sessionId={sessionId}
+          gallery={gallery}
+          galleryBusy={galleryBusy}
+          recentThumbs={gallery.slice(0, 3).map((item) => item.url)}
+          remoteQrUrl={remoteQrUrl || null}
+          menuOpen={boothMenuOpen}
+          onToggleMenu={() => setBoothMenuOpen((open) => !open)}
+          message={errorMessage}
+          onStart={handleStartSession}
+          onNext={() => void confirmConsentAndStart()}
+          onBack={() => setScreen('ready')}
+          onDone={returnToReady}
+          onPrint={(targetSession) => void sendPrintJob(targetSession)}
+          onSendLink={sendLinkFor}
+          onOpenBrowse={() => { setBoothMenuOpen(false); setScreen('browse'); }}
+          onCloseBrowse={() => setScreen('ready')}
+          onOpenSettings={() => { setBoothMenuOpen(false); setShowUnlock(true); }}
+          onExit={() => { setBoothMenuOpen(false); setExitPrompt(true); setExitPin(''); setPinError(''); }}
+          onOpenConsent={() => setConsentOpen(true)}
+        /> : (<>
         {!adminLocked && <div className="stage-heading">
           {eventLogoDataUrl && <img className="event-brand-logo" src={eventLogoDataUrl} alt={`${event?.name ?? 'Event'} logo`} />}
           <div>
@@ -1468,34 +1619,6 @@ function App(): React.JSX.Element {
           </div>}
           {photoPreviewUrl && <div className="captured-photo"><img src={photoPreviewUrl} alt={`Saved photo ${currentSlot}`} /><span>PHOTO {currentSlot} SAVED</span></div>}
           {countdown !== null && <div className="countdown-overlay" aria-live="assertive"><span>{countdown}</span></div>}
-          {adminLocked && <div className="kiosk-brand">
-            {eventLogoDataUrl && <img src={eventLogoDataUrl} alt="" />}
-            <div><strong>{event?.name ?? 'Boothwright'}</strong>{screen === 'ready' && event?.welcomeText && <span>{event.welcomeText}</span>}</div>
-          </div>}
-          {adminLocked && <div className={`kiosk-sheet${screen === 'review' || screen === 'finished' ? ' is-panel' : ''}`}>
-            {screen === 'ready' && <>
-              {event?.filterChoiceEnabled && <FilterPicker selected={selectedFilterId} onSelect={setSelectedFilterId} disabled={isBusy || unfinishedSessions.length > 0} />}
-              <LayoutPicker choices={layoutChoices.map((summary) => ({ summary, document: layoutDocuments[summary.id] ?? null }))} selectedId={selectedLayoutId} onSelect={setSelectedLayoutId} disabled={isBusy || unfinishedSessions.length > 0} />
-              <button className="start-button kiosk-cta" type="button" onClick={() => void handleStartSession()} disabled={!cameraReady || !event || !pinConfigured || isBusy || unfinishedSessions.length > 0}>{unfinishedSessions.length > 0 ? 'Ask the operator' : 'Touch to start'}</button>
-            </>}
-            {screen === 'capturing' && <>
-              <p className="kiosk-step">Photo {currentSlot} of {slotCount}</p>
-              <SlotProgress slotCount={slotCount} currentSlot={currentSlot} capturedSlots={capturedSlots} />
-            </>}
-            {screen === 'review' && reviewRecord && <>
-              <ReviewSection record={reviewRecord} images={reviewImages} isBusy={isBusy} cameraReady={cameraReady} onRetake={(slot) => void handleRetake(slot)} onRevert={(slot) => void handleRevert(slot)} />
-              <button className="start-button kiosk-cta" type="button" onClick={() => void handleContinue()} disabled={isBusy}>Use these photos</button>
-            </>}
-            {screen === 'finished' && <>
-              {shareUrl && <p className="share-status" role="status">Scan to download · {shareStatus}</p>}
-              {shareUrl && <SendLinkCard qrDataUrl={shareQrDataUrl} link={shareUrl} enabled={event?.sendLinkEnabled ?? true} busy={busy} onSend={handleSendLink} />}
-              {printStatus && <p className={`print-status ${printStatus.startsWith('Failed') ? 'failed' : printStatus.startsWith('Done') ? 'done' : ''}`} role="status">{printStatus}</p>}
-              <div className="kiosk-actions">
-                <button className="secondary-button" type="button" onClick={() => void handleReprint()} disabled={busy || !selectedPrinterName}>Print</button>
-                <button className="start-button kiosk-cta" type="button" onClick={returnToReady} disabled={busy}>Start again</button>
-              </div>
-            </>}
-          </div>}
           {!adminLocked && <div className="preview-meta"><span>{actualResolution || (cameraReady ? 'Camera ready' : 'Waiting for camera')}</span><span className="mirror-label">MIRRORED</span></div>}
         </div>
         {screen === 'ready' && !adminLocked && event?.filterChoiceEnabled && <FilterPicker selected={selectedFilterId} onSelect={setSelectedFilterId} disabled={isBusy || unfinishedSessions.length > 0} />}
@@ -1627,6 +1750,7 @@ function App(): React.JSX.Element {
           {pinError && <p className="pin-error" role="alert">{pinError}</p>}
         </details>}
         {editorOpen && window.photobooth && <TemplateEditor bridge={window.photobooth} logoDataUrl={eventLogoDataUrl} onClose={() => setEditorOpen(false)} onTemplatesChanged={(listing) => { setTemplates(listing); setSelectedLayoutId((current) => listing.some((item) => item.id === current) ? current : listing[0]?.id ?? current); }} />}
+        </>)}
         {consentOpen && <ConsentDialog text={event?.consentText.trim() ? event.consentText : consentText} onDecline={() => setConsentOpen(false)} onAccept={() => void confirmConsentAndStart()} />}
         {helpOpen && <HotkeyHelp onClose={() => setHelpOpen(false)} />}
         {exitPrompt && <ExitDialog pin={exitPin} error={pinError} onPinChange={setExitPin} onCancel={() => { setExitPrompt(false); setExitPin(''); setPinError(''); }} onSubmit={() => void submitExit()} />}

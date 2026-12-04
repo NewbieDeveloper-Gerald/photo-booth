@@ -162,6 +162,14 @@ hosted page or terminal owns it; `photos.original_path` is write-once.
 
 ## 7. Guest flow as a state machine
 
+**As built (six screens, the flow approved from the reference booth):**
+
+`attract? → START → CHOOSE TEMPLATE → countdown + capture (repeat per slot) → processing →
+SHARE + PRINT → START`, with `BROWSE` (this event's finished layouts, five across) behind the menu.
+
+The longer draft flow below is the target for the later phases; the steps that are not in the six
+screens today are marked there.
+
 `attract → [consent] → [mode] → [layout] → [background] → get-ready → countdown →
 shot-review → (repeat) → [decorate] → processing → sharing → [print] → [survey] → thanks → attract`
 

@@ -54,6 +54,22 @@ test-timeout fix as `098f34b`, onTaskUpdate yield as `8073ee1`, database adoptio
   bench checklist. The installer does not yet copy the camera host (`electron-builder` config is
   still owed), and the booth's own guest screen still runs on the webcam/tether path — the EDSDK
   camera is selectable in the operator panel but the live 200D session is the next manual test.
+- **Boothwright booth flow (six guest screens): built on this branch.** The guest side is now the
+  flow from the reference screenshots, re-skinned as Boothwright's own dark room:
+  START (live preview, one white camera button, phone QR, last three finishes, blue menu) →
+  CHOOSE TEMPLATE (big preview, numbered colour-coded slots, footer band, arrow/keyboard carousel,
+  Next) → countdown + capture (10 s, white flash, "Photo 1 of 2", last shot shown) → PROCESSING →
+  SHARE + PRINT (30 s timer bar, finished layout, Email/SMS/Print, Done) → START, plus BROWSE
+  (event's finished layouts, five across, tap to print or send). New code:
+  `src/renderer/booth/` (`BoothFlow`, `BoothTemplateArt`, template→boxes helper), booth tokens +
+  styles in `src/ui/style.css`, gallery/thumbnail storage in `output-repository.ts` with
+  `electron/ipc/booth-handlers.ts`, and window controls in `electron/ipc/window-handlers.ts`.
+  The review grid, layout picker and consent screen are no longer on the guest path (the operator
+  panel keeps review; consent moved to a one-line notice on START that opens the full text).
+  **Verified:** gate green, and 40 new tests cover the screens, the template drawing, the gallery
+  storage, the thumbnail and the colour contract on the new dark surfaces. **Not verified:** nothing
+  rendered — no browser or Electron here, so the dark flow has been checked by types, tests and the
+  token contract only; the touch ergonomics and a real 10-second countdown on a 200D are still owed.
 - **F29: not started.**
 - **Developer experience: VS Code setup** (`caf99d2`). `.vscode/tasks.json` (install / vite /
   dev / build / test / lint / typecheck), `launch.json` (F5 = Vite + Electron with main-process

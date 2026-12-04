@@ -63,6 +63,10 @@ declare global {
       onCameraHostStatus(listener: (status: CameraHostStatus) => void): () => void;
       onExitRequested(callback: () => void): () => void;
       getActiveEvent(): Promise<ActiveEvent>;
+      minimizeBoothWindow(): Promise<void>;
+      toggleBoothFullScreen(): Promise<void>;
+      listBoothGallery(eventId: string, limit?: number): Promise<Array<{ id: string; sessionId: string; createdAt: string; url: string }>>;
+      saveBoothThumbnail(outputPath: string, bytes: Uint8Array): Promise<void>;
       listEvents(): Promise<EventSettings[]>;
       saveEvent(input: unknown): Promise<EventSettings>;
       duplicateEvent(eventId: string): Promise<EventSettings>;

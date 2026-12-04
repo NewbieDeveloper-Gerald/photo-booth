@@ -14,6 +14,8 @@ import type { DslrService } from '../dslr-service.js';
 import type { UsbLinkService } from '../../src/features/remote-guest/node.js';
 import { registerCameraHandlers } from './camera-handlers.js';
 import { registerCameraHostHandlers } from './camera-host-handlers.js';
+import { registerBoothHandlers } from './booth-handlers.js';
+import { registerWindowHandlers } from './window-handlers.js';
 import type { CameraService } from '../camera-service.js';
 
 /** One place to see every IPC channel the renderer may call, grouped by feature. */
@@ -25,6 +27,8 @@ export function registerIpcHandlers(
   camera: CameraService | null = null,
 ): void {
   registerSettingsHandlers(context);
+  registerBoothHandlers(context);
+  registerWindowHandlers(context);
   registerSecurityHandlers(context);
   registerEventHandlers(context);
   registerSessionHandlers(context);

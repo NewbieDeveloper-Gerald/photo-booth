@@ -1,0 +1,171 @@
+// @vitest-environment jsdom
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { BoothFlow, SHARE_SECONDS, type BoothFlowProps } from './BoothFlow';
+import type { BoothTemplate } from './booth-types';
+
+const templates: BoothTemplate[] = [
+  { id: 'double-3', name: 'Double strip', pageLabel: '2 × 6 in strip', pageAspect: 1 / 3, footer: 'Solid Café', boxes: [{ x: 6, y: 6, width: 88, height: 26 }] },
+  { id: 'stack-2', name: 'Two large', pageLabel: '2 × 6 in strip', pageAspect: 1 / 3, footer: null, boxes: [{ x: 6, y: 6, width: 88, height: 44 }, { x: 6, y: 50, width: 88, height: 44 }] },
+];
+
+function props(overrides: Partial<BoothFlowProps> = {}): BoothFlowProps {
+  return {
+    screen: 'start',
+    eventName: 'Solid Café',
+    eventLogoUrl: null,
+    templates,
+    selectedTemplateId: 'double-3',
+    onSelectTemplate: vi.fn(),
+    videoRef: { current: null },
+    cameraReady: true,
+    countdown: null,
+    flash: false,
+    lastShotUrl: null,
+    currentSlot: 1,
+    slotCount: 2,
+    capturedSlots: 0,
+    finishedUrl: null,
+    shareQrUrl: null,
+    shareStatus: '',
+    printStatus: '',
+    shareSecondsLeft: SHARE_SECONDS,
+    busy: false,
+    sessionId: 'session-1',
+    gallery: [],
+    galleryBusy: false,
+    recentThumbs: [],
+    remoteQrUrl: null,
+    menuOpen: false,
+    onToggleMenu: vi.fn(),
+    message: '',
+    onStart: vi.fn(),
+    onNext: vi.fn(),
+    onBack: vi.fn(),
+    onDone: vi.fn(),
+    onPrint: vi.fn(),
+    onSendLink: vi.fn(async () => undefined),
+    onOpenBrowse: vi.fn(),
+    onCloseBrowse: vi.fn(),
+    onOpenSettings: vi.fn(),
+    onExit: vi.fn(),
+    onOpenConsent: vi.fn(),
+    ...overrides,
+  };
+}
+
+describe('booth flow (six screens)', () => {
+  it('STARTS with one big camera button and the phone QR', () => {
+    const onStart = vi.fn();
+    render(<BoothFlow {...props({ remoteQrUrl: 'data:image/png;base64,qr', onStart })} />);
+    expect(screen.getByText('SOLID CAFÉ · START')).toBeDefined();
+    fireEvent.click(screen.getByRole('button', { name: 'Start a photo session' }));
+    expect(onStart).toHaveBeenCalled();
+    expect(screen.getByText('Scan with your camera app to control from your phone')).toBeDefined();
+  });
+
+  it('says so when there is no camera instead of showing a dead button', () => {
+    render(<BoothFlow {...props({ cameraReady: false })} />);
+    expect(screen.getByText('Waiting for the camera…')).toBeDefined();
+  });
+
+  it('opens the menu with Browse, Settings and Exit', () => {
+    const onOpenBrowse = vi.fn();
+    const onOpenSettings = vi.fn();
+    const onExit = vi.fn();
+    render(<BoothFlow {...props({ menuOpen: true, onOpenBrowse, onOpenSettings, onExit })} />);
+    fireEvent.click(screen.getByRole('menuitem', { name: /Browse photos/ }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /Settings/ }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /Exit booth/ }));
+    expect([onOpenBrowse, onOpenSettings, onExit].map((fn) => fn.mock.calls.length)).toEqual([1, 1, 1]);
+  });
+
+  it('CHOOSES a template: a carousel, the selected one highlighted, and Next', () => {
+    const onSelectTemplate = vi.fn();
+    const onNext = vi.fn();
+    render(<BoothFlow {...props({ screen: 'template', onSelectTemplate, onNext })} />);
+    expect(screen.getByText('SOLID CAFÉ · START · CHOOSE TEMPLATE')).toBeDefined();
+    expect(screen.getByRole('option', { name: /Double strip/ }).getAttribute('aria-selected')).toBe('true');
+    fireEvent.click(screen.getByRole('option', { name: /Two large/ }));
+    expect(onSelectTemplate).toHaveBeenCalledWith('stack-2');
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(onNext).toHaveBeenCalled();
+  });
+
+  it('steps through templates with the arrows and the keyboard', () => {
+    const onSelectTemplate = vi.fn();
+    render(<BoothFlow {...props({ screen: 'template', onSelectTemplate })} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Next template' }));
+    expect(onSelectTemplate).toHaveBeenCalledWith('stack-2');
+    onSelectTemplate.mockClear();
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    expect(onSelectTemplate).toHaveBeenCalledWith('stack-2');
+    onSelectTemplate.mockClear();
+    // Wrapping backwards from the first template lands on the last one.
+    fireEvent.keyDown(window, { key: 'ArrowLeft' });
+    expect(onSelectTemplate).toHaveBeenCalledWith('stack-2');
+  });
+
+  it('COUNTS DOWN over the live preview and shows which photo is next', () => {
+    render(<BoothFlow {...props({ screen: 'capture', countdown: 2, currentSlot: 2, capturedSlots: 1 })} />);
+    expect(screen.getByText('Photo 2 of 2')).toBeDefined();
+    expect(screen.getByText('2')).toBeDefined();
+    expect(document.querySelector('.booth-flash')).toBeNull();
+  });
+
+  it('flashes the screen when the shutter fires', () => {
+    render(<BoothFlow {...props({ screen: 'capture', flash: true })} />);
+    expect(document.querySelector('.booth-flash')).not.toBeNull();
+  });
+
+  it('PROCESSES with a message, never a blank screen', () => {
+    render(<BoothFlow {...props({ screen: 'processing', busy: true })} />);
+    expect(screen.getByText('Putting your photos together…')).toBeDefined();
+    expect(screen.getByRole('status')).toBeDefined();
+  });
+
+  it('SHARES and prints: Email, SMS and Print all reach the app, Done returns to Start', async () => {
+    const onPrint = vi.fn();
+    const onSendLink = vi.fn(async () => undefined);
+    const onDone = vi.fn();
+    render(<BoothFlow {...props({ screen: 'share', finishedUrl: 'blob:finished', onPrint, onSendLink, onDone, printStatus: 'Printing 1 copy…' })} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Print' }));
+    expect(onPrint).toHaveBeenCalledWith('session-1');
+    expect(screen.getByText('Printing 1 copy…')).toBeDefined();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Email' }));
+    const field = screen.getByLabelText('Email address');
+    fireEvent.change(field, { target: { value: 'guest@example.com' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    await waitFor(() => expect(onSendLink).toHaveBeenCalledWith('session-1', 'email', 'guest@example.com'));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    expect(onDone).toHaveBeenCalled();
+  });
+
+  it('refuses to send a link to something that is not an address', () => {
+    const onSendLink = vi.fn(async () => undefined);
+    render(<BoothFlow {...props({ screen: 'share', finishedUrl: 'blob:finished', onSendLink })} />);
+    fireEvent.click(screen.getByRole('button', { name: 'SMS' }));
+    fireEvent.change(screen.getByLabelText('Mobile number'), { target: { value: '12' } });
+    expect((screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('BROWSES the finished layouts and can print or send one from there', () => {
+    const onPrint = vi.fn();
+    const gallery = [{ id: 'o1', sessionId: 'session-9', createdAt: new Date('2026-12-04T19:30:00Z').toISOString(), url: 'data:image/jpeg;base64,aa' }];
+    render(<BoothFlow {...props({ screen: 'browse', gallery, onPrint })} />);
+    expect(screen.getByText('Solid Café')).toBeDefined();
+    expect(screen.getByText('1 photo')).toBeDefined();
+    fireEvent.click(screen.getByRole('button', { name: /Photo from/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Print' }));
+    expect(onPrint).toHaveBeenCalledWith('session-9');
+  });
+
+  it('shows the share timer as a bar that shrinks', () => {
+    const { container } = render(<BoothFlow {...props({ screen: 'share', shareSecondsLeft: SHARE_SECONDS / 2 })} />);
+    const bar = container.querySelector('.booth-timer span') as HTMLElement;
+    expect(bar.style.width).toBe('50%');
+  });
+});
