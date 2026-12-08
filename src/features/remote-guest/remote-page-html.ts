@@ -35,9 +35,16 @@ export function renderRemotePage(options: RemotePageOptions): string {
   main { flex: 1; display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: 14px; padding: 0 18px 18px; min-height: 0; }
   .stage { position: relative; border-radius: 18px; overflow: hidden; background: var(--stage); border: 1px solid var(--line); min-height: 0; display: grid; place-items: center; }
   .preview { width: 100%; height: 100%; object-fit: cover; display: block; }
-  .stage-overlay { position: absolute; inset: 0; display: grid; place-items: center; padding: 18px; text-align: center; background: #141414d9; }
+  .stage-overlay { position: absolute; inset: 0; display: grid; place-items: center; padding: 18px; text-align: center;
+    background: #141414d9; color: #fff; }
   .stage-overlay[hidden] { display: none; }
-  .countdown { font-size: clamp(72px, 22vw, 190px); font-weight: 800; line-height: 1; color: #fff; text-shadow: 0 8px 40px #000a; }
+  .stage-overlay.clear { background: none; }
+  .stage-overlay .sub { color: #ffffffd6; }
+  .stage-overlay .headline { text-shadow: 0 4px 24px #0009; }
+  /* No paragraph margin: at this size a default 1em margin is 190 px and pushes the number out
+     of the stage, under the clipped edge. */
+  .countdown { margin: 0; font-size: clamp(72px, 22vw, 190px); font-weight: 800; line-height: 1; color: #fff;
+    font-variant-numeric: tabular-nums; text-shadow: 0 8px 40px #000a; }
   .headline { font-size: clamp(20px, 3.4vw, 30px); font-weight: 700; margin: 0 0 6px; }
   .sub { margin: 0; font-size: 15px; line-height: 1.45; color: var(--ink-muted); max-width: 46ch; }
   .actions { display: grid; gap: 12px; }
@@ -70,7 +77,7 @@ export function renderRemotePage(options: RemotePageOptions): string {
 </header>
 <main>
   <section class="stage" aria-live="polite">
-    <img class="preview" id="preview" alt="Live camera preview from the booth">
+    <img class="preview" id="preview" src="stream.mjpg" alt="Live camera preview from the booth">
     <div class="stage-overlay" id="stage-overlay">
       <div>
         <p class="countdown" id="countdown" hidden></p>
@@ -151,8 +158,11 @@ export const REMOTE_APP_JS = `(function () {
     if (viewData.logoUrl) { logo.hidden = false; logo.src = viewData.logoUrl; } else { logo.hidden = true; logo.removeAttribute('src'); }
     el('headline').textContent = viewData.stage === 'ready' ? (viewData.welcomeText || 'Ready when you are') : (viewData.stage === 'finished' ? (viewData.thankYouText || 'Thank you!') : (viewData.message || ''));
     el('sub').textContent = viewData.stage === 'ready' || viewData.stage === 'finished' ? viewData.message : '';
-    renderCountdown(viewData.stage === 'capturing' ? viewData.countdown : null);
-    el('stage-overlay').hidden = viewData.stage === 'capturing' && viewData.countdown !== null;
+    var counting = viewData.stage === 'capturing' && viewData.countdown !== null;
+    renderCountdown(counting ? viewData.countdown : null);
+    // Counting down, the number sits on the live picture: the scrim steps aside so the guest sees
+    // the pose being taken and not a grey box. Hiding the overlay would take the number with it.
+    el('stage-overlay').classList.toggle('clear', counting);
 
     var notice = el('notice');
     if (viewData.stage === 'consent') {

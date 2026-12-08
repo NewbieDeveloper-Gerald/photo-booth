@@ -25,6 +25,26 @@ describe('the tablet page (F22)', () => {
     expect(page).not.toMatch(/admin|PIN|settings/i);
   });
 
+  it('points the preview at the booth stream, relative to its own token path', () => {
+    // The stage stays black if nothing ever asks for the stream: the img must carry the source.
+    expect(page).toMatch(/<img class="preview" id="preview" src="stream\.mjpg"/);
+  });
+
+  it('keeps the countdown number inside the stage', () => {
+    expect(page).toMatch(/\.countdown \{ margin: 0;/);
+  });
+
+  it('writes the stage words in light ink, because they sit on the dark scrim', () => {
+    expect(page).toMatch(/\.stage-overlay \{[^}]*color: #fff;/);
+    expect(page).toContain('.stage-overlay .sub { color: #ffffffd6; }');
+  });
+
+  it('keeps the countdown on the live picture instead of hiding it with the scrim', () => {
+    expect(page).toContain('.stage-overlay.clear { background: none; }');
+    expect(REMOTE_APP_JS).toContain("el('stage-overlay').classList.toggle('clear', counting)");
+    expect(REMOTE_APP_JS).not.toContain("el('stage-overlay').hidden =");
+  });
+
   it('keeps the tablet script plain, one connection, and honest when it drops', () => {
     expect(REMOTE_APP_JS).toContain("new WebSocket(protocol + location.host + location.pathname + 'ws')");
     expect(page).toContain('Reconnecting to the booth…');
