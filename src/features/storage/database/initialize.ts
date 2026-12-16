@@ -35,6 +35,8 @@ export function initializeStorage(userDataPath: string): string[] {
   fs.mkdirSync(configured.backupDirectory, { recursive: true });
 
   const database = new Database(path.join(userDataPath, 'photobooth.sqlite'));
+  database.pragma('busy_timeout = 5000');
+  database.pragma('journal_mode = WAL');
   database.pragma('foreign_keys = ON');
   try {
     const result = applyMigrations(database);

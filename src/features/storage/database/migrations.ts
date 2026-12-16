@@ -569,4 +569,15 @@ export const migrations: Migration[] = [
       ALTER TABLE events ADD COLUMN send_link_enabled INTEGER NOT NULL DEFAULT 1;
     `,
   },
+  {
+    // Foreign-key indexes for gallery loads, dashboard sub-selects, print summaries and cascades.
+    name: '021_foreign_key_indexes',
+    sql: `
+      CREATE INDEX IF NOT EXISTS idx_sessions_event_status ON sessions(event_id, status, created_at);
+      CREATE INDEX IF NOT EXISTS idx_outputs_session_kind ON outputs(session_id, kind);
+      CREATE INDEX IF NOT EXISTS idx_print_jobs_event_status ON print_jobs(event_id, status);
+      CREATE INDEX IF NOT EXISTS idx_print_jobs_session ON print_jobs(session_id);
+      CREATE INDEX IF NOT EXISTS idx_download_events_session ON download_events(session_id);
+    `,
+  },
 ];
