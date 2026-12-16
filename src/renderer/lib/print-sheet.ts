@@ -1,4 +1,4 @@
-import { getPagePreset } from '../../features/layouts/domain/template-document';
+import { getPagePreset } from '../../features/layouts';
 
 /** Two 2 × 6 strips side by side on one 4 × 6 sheet, at the preset's 300 dpi. */
 const CUT_SHEET_PAGE_ID = '4x6';

@@ -1,4 +1,4 @@
-import type { TemplateDocument } from '../../features/layouts/domain/template-document';
+import type { TemplateDocument } from '../../features/layouts';
 import type { BoothTemplate } from './booth-types';
 
 /**
