@@ -13,7 +13,6 @@ function props(overrides: Partial<BoothFlowProps> = {}): BoothFlowProps {
   return {
     screen: 'start',
     eventName: 'Solid Café',
-    eventLogoUrl: null,
     templates,
     selectedTemplateId: 'double-3',
     onSelectTemplate: vi.fn(),
@@ -41,7 +40,6 @@ function props(overrides: Partial<BoothFlowProps> = {}): BoothFlowProps {
     message: '',
     onStart: vi.fn(),
     onNext: vi.fn(),
-    onBack: vi.fn(),
     onDone: vi.fn(),
     onPrint: vi.fn(),
     onSendLink: vi.fn(async () => undefined),
