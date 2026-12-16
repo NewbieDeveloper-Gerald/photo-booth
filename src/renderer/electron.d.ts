@@ -2,22 +2,19 @@ export {};
 
 import type { ActiveEvent, EventSettings } from '../shared/types/event';
 import type { SessionRecord, UnfinishedSession } from '../shared/types/session';
-import type { UploadQueueSummary } from '../features/sharing/upload-queue/types';
+import type { LinkChannel, SendLinkOutcome, UploadQueueSummary } from '../features/sharing';
 import type { DeletionResult, RetentionStatus } from '../features/retention';
-import type { PagePresetId, TemplateDocument, TemplateSummary } from '../features/layouts/domain/template-document';
-import type { PrintJob, PrintQueueSummary } from '../features/printing/domain/print-queue-types';
-import type { PrinterProfile, PrinterProfileDraft } from '../features/printing/domain/printer-profile';
-import type { TetherStatus } from '../features/capture/dslr/dslr-types';
-import type { CameraCapabilities, CameraSettingRole, CameraSettings, CameraSettingsPair } from '../features/capture/camera/camera-settings';
-import type { CameraHostStatus } from '../features/capture/camera/host-protocol';
-import type { CameraInfo } from '../features/capture/devices/camera';
-import type { LinkChannel, SendLinkOutcome } from '../features/sharing/link-delivery/types';
-import type { UsbLinkStatus } from '../features/remote-guest/usb-link/link-service';
+import type { PagePresetId, TemplateDocument, TemplateSummary } from '../features/layouts';
+import type { PrintJob, PrinterProfile, PrinterProfileDraft, PrintQueueSummary } from '../features/printing';
+import type {
+  CameraCapabilities, CameraHostStatus, CameraInfo, CameraSettingRole,
+  CameraSettings, CameraSettingsPair, TetherStatus,
+} from '../features/capture';
+import type { UsbLinkStatus } from '../features/remote-guest';
 import type { AttractMedia } from '../shared/types/attract';
 import type { PhotoFilterId } from '../shared/types/photo-filter';
 import type { AdminPinAttempt, AdminPinLockout } from '../shared/types/admin-pin';
 import type { RemoteCommand, RemoteServerInfo, RemoteView } from '../shared/types/remote-guest';
-
 import type { BoothSettingKey } from '../shared/constants/settings-keys';
 
 interface PhotoRecord { photoId: string; width: number; height: number }
@@ -63,8 +60,6 @@ declare global {
       onCameraHostStatus(listener: (status: CameraHostStatus) => void): () => void;
       onExitRequested(callback: () => void): () => void;
       getActiveEvent(): Promise<ActiveEvent>;
-      minimizeBoothWindow(): Promise<void>;
-      toggleBoothFullScreen(): Promise<void>;
       listBoothGallery(eventId: string, limit?: number): Promise<Array<{ id: string; sessionId: string; createdAt: string; url: string }>>;
       saveBoothThumbnail(outputPath: string, bytes: Uint8Array): Promise<void>;
       listEvents(): Promise<EventSettings[]>;
