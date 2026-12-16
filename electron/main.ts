@@ -6,18 +6,16 @@ import { DATABASE_FILE_NAME, initializeStorage } from '../src/features/storage/n
 import { ensureBuiltinTemplates } from '../src/features/layouts/node.js';
 import { mockUploadAdapter, recoverInterruptedUploads, startUploadScheduler } from '../src/features/sharing/node.js';
 import { startRetentionScheduler } from '../src/features/retention/node.js';
-import { startPrintQueueScheduler } from '../src/features/printing/node.js';
+import { recoverInterruptedPrintJobs, startPrintQueueScheduler } from '../src/features/printing/node.js';
 import { registerIpcHandlers } from './ipc/registry.js';
-import { startDownloadServer } from './download-service.js';
-import { startRemoteGuestService } from './remote-service.js';
-import type { RemoteGuestService } from './remote-service.js';
+import { startDownloadServer } from './services/download-service.js';
+import { startRemoteGuestService, type RemoteGuestService } from './services/remote-service.js';
 import { ElectronSystemPrinter } from './devices/system-printer.js';
-import { startDslrService } from './dslr-service.js';
-import { startAndroidUsbService } from './android-usb-service.js';
+import { startDslrService, type DslrService } from './services/dslr-service.js';
+import { startAndroidUsbService } from './services/android-usb-service.js';
 import { readRemoteToken } from '../src/features/remote-guest/node.js';
-import type { DslrService } from './dslr-service.js';
 import { createBoothWindowController } from './windows/booth-window.js';
-import { startCameraService, type CameraService } from './camera-service.js';
+import { startCameraService, type CameraService } from './services/camera-service.js';
 import { chooseUserDataFolder } from '../src/shared/paths/user-data-path.js';
 
 // Identity (Boothwright) and data folder. The product name is new; the folder a booth has been
@@ -65,6 +63,7 @@ app.whenReady().then(async () => {
   for (const repair of initializeStorage(userDataPath)) console.warn(`schema: ${repair}`);
   ensureBuiltinTemplates(userDataPath);
   recoverInterruptedUploads(userDataPath);
+  recoverInterruptedPrintJobs(userDataPath);
   // Background sync (F14): resumes queued uploads at startup and retries with backoff.
   const stopUploadScheduler = startUploadScheduler({ userDataPath, adapter: mockUploadAdapter, onError: (message) => console.warn(message) });
   app.on('will-quit', stopUploadScheduler);
@@ -110,7 +109,11 @@ app.whenReady().then(async () => {
       boothWindow.permitClose();
       app.quit();
     },
-  }, remoteGuest, dslr, usbLink, camera);
+    remote: remoteGuest,
+    dslr,
+    usbLink,
+    camera,
+  });
 
   session.defaultSession.setPermissionRequestHandler((_webContents, permission, callback) => {
     callback(permission === 'media');

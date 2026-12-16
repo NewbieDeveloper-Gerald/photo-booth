@@ -2,12 +2,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { app, type BrowserWindow } from 'electron';
-import type { CameraInfo } from '../src/features/capture/devices/camera.js';
-import type { CameraCapabilities, CameraSettingRole, CameraSettings, CameraSettingsPair } from '../src/features/capture/camera/camera-settings.js';
-import type { CameraHostStatus } from '../src/features/capture/camera/host-protocol.js';
-import { createCameraHostSupervisor } from '../src/features/capture/camera/host-supervisor.js';
-import { resolveHostProgram } from '../src/features/capture/camera/host-program.js';
-import { EDSDK_DEVICE_PREFIX } from '../src/features/capture/camera/edsdk-camera.js';
+import { resolveInside } from '../../src/shared/fs/safe-paths.js';
+import {
+  createCameraHostSupervisor, EDSDK_DEVICE_PREFIX, resolveHostProgram,
+  type CameraCapabilities, type CameraHostStatus, type CameraInfo,
+  type CameraSettingRole, type CameraSettings, type CameraSettingsPair,
+} from '../../src/features/capture/node.js';
 import { spawnHostTransport } from './camera-host-transport.js';
 
 /**
@@ -77,6 +77,7 @@ export function startCameraService(getWindow: () => BrowserWindow | null): Camer
 
   /** The device id the renderer uses is the host's index, so a re-plug keeps the same name. */
   const indexOf = (deviceId: string): number => {
+    if (!deviceId.startsWith(EDSDK_DEVICE_PREFIX)) throw new Error('That is not a camera the host knows about.');
     const index = Number.parseInt(deviceId.slice(EDSDK_DEVICE_PREFIX.length), 10);
     if (!Number.isInteger(index) || index < 0) throw new Error('That is not a camera the host knows about.');
     return index;
@@ -117,19 +118,14 @@ export function startCameraService(getWindow: () => BrowserWindow | null): Camer
       await supervisor.call('shutter', { index: indexOf(deviceId) });
     },
 
-    /**
-     * The still comes back as a file path rather than a base64 blob: a 6 MP JPEG doubled into text
-     * is megabytes of copying for no gain. The host writes it under the temp folder, we read it,
-     * and it is removed here so a long event cannot fill the disk with one-shot files.
-     */
     async download(deviceId): Promise<Uint8Array> {
       const reply = await supervisor.call<{ path: string }>('download', { index: indexOf(deviceId) });
       const file = reply.path;
       // Only a path inside the temp folder is read: the host is ours, but the renderer is not.
-      const tempRoot = path.resolve(os.tmpdir());
-      if (path.resolve(file).startsWith(tempRoot)) {
-        const bytes = new Uint8Array(await fs.promises.readFile(file));
-        await fs.promises.unlink(file).catch(() => undefined);
+      const resolved = resolveInside(path.resolve(os.tmpdir()), file);
+      if (resolved) {
+        const bytes = new Uint8Array(await fs.promises.readFile(resolved));
+        await fs.promises.unlink(resolved).catch(() => undefined);
         return bytes;
       }
       throw new Error('The camera host returned a file outside its temporary folder.');

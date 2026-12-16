@@ -1,5 +1,5 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
-import type { HostTransport } from '../src/features/capture/camera/host-client.js';
+import type { HostTransport } from '../../src/features/capture/node.js';
 
 /**
  * The host's stdio as a transport. The child is killed hard when the booth is done with it: a
@@ -19,7 +19,6 @@ export function spawnHostTransport(program: string, args: string[] = []): HostTr
   };
 
   child.stdout.on('data', (chunk: Buffer) => onData(new Uint8Array(chunk)));
-  // stderr is the host's own logging; it belongs in the booth's terminal, not in the frame stream.
   child.stderr.on('data', (chunk: Buffer) => console.warn(`camera host: ${chunk.toString().trim()}`));
   child.on('error', (error) => finish(error.message));
   child.on('exit', (code, signal) => finish(signal ? `The camera host was stopped (${signal}).` : `The camera host exited with code ${code}.`));

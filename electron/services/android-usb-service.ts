@@ -1,6 +1,5 @@
 import { execFile } from 'node:child_process';
-import { createUsbLinkService, type AdbRun, type UsbLinkService } from '../src/features/remote-guest/node.js';
-import { ADB_PROGRAM } from '../src/features/remote-guest/usb-link/adb.js';
+import { ADB_PROGRAM, createUsbLinkService, type AdbRun, type UsbLinkService } from '../../src/features/remote-guest/node.js';
 
 /** Runs one adb command. A missing binary or a timeout is passed on as a failure, not a device answer. */
 const run: AdbRun = (args, { timeoutMs }) => new Promise((resolve, reject) => {

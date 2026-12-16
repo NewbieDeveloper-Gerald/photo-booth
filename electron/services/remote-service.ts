@@ -1,10 +1,10 @@
 import os from 'node:os';
-import type { RemoteHub, RemoteServer } from '../src/features/remote-guest/node.js';
+import type { RemoteHub, RemoteServer } from '../../src/features/remote-guest/node.js';
 import {
   createRemoteServer, ensureRemoteToken, pickLanAddress, readRemoteEnabled, remoteGuestUrl, REMOTE_GUEST_PORT,
   rotateRemoteToken, setRemoteEnabled,
-} from '../src/features/remote-guest/node.js';
-import type { RemoteServerInfo } from '../src/shared/types/remote-guest.js';
+} from '../../src/features/remote-guest/node.js';
+import type { RemoteServerInfo } from '../../src/shared/types/remote-guest.js';
 
 /**
  * Keeps the tablet server's life tied to the booth app (F22). The server runs from start-up so

@@ -1,8 +1,9 @@
 import { BrowserWindow } from 'electron';
 import fs from 'node:fs/promises';
-import { buildImagePrintDocument, buildTestPrintDocument, type PrintDocumentOptions } from '../../src/features/printing/domain/print-document.js';
-import { printSheet, resolveProfileDetails, type PrinterProfile } from '../../src/features/printing/domain/printer-profile.js';
-import { paperSizeMicrons } from '../../src/features/printing/domain/printer-models.js';
+import {
+  buildImagePrintDocument, buildTestPrintDocument, paperSizeMicrons, printSheet, resolveProfileDetails,
+  type PrintDocumentOptions, type PrinterProfile,
+} from '../../src/features/printing/node.js';
 
 export type { PrintDocumentOptions };
 
