@@ -40,22 +40,27 @@ export type EventSetupCardProps = {
   onAddAttractMedia: () => void;
   onRemoveAttractMedia: (mediaId: string) => void;
   onChooseEventLogo: () => void;
+  onExportEvent: () => void;
   onSaveEvent: () => void;
 };
 
 export function EventSetupCard(props: EventSetupCardProps): React.JSX.Element {
   const { event, events, eventDraft, eventLogoDataUrl, hasUnfinishedSessions, hasDesktopBridge } = props;
   return (
-    <details className="event-manager-card event-setup" aria-label="Event setup and branding">
-      <summary className="event-setup-summary"><div><p className="eyebrow">EVENT SETUP</p><h2>Event details &amp; branding</h2></div></summary>
+    <section className="event-manager-card event-setup" aria-label="Event setup and branding">
       <div className="event-manager-heading">
+        <div>
+          <p className="eyebrow">EVENT SETUP</p>
+          <h2>Event details &amp; branding</h2>
+        </div>
         <div className="event-manager-actions">
           <select aria-label="Active event" disabled={hasUnfinishedSessions} value={event?.id ?? ''} onChange={(e) => props.onSelectEvent(e.target.value)}>
             {events.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
           </select>
           <button type="button" className="secondary-button" onClick={props.onNewEvent} disabled={hasUnfinishedSessions}>New event</button>
-          <button type="button" className="secondary-button" onClick={props.onDuplicateEvent} disabled={!event || hasUnfinishedSessions}>Duplicate active</button>
+          <button type="button" className="secondary-button" onClick={props.onDuplicateEvent} disabled={!event || hasUnfinishedSessions}>Duplicate</button>
           <button type="button" className="secondary-button" onClick={props.onOpenLayoutEditor} disabled={!hasDesktopBridge}>Layouts…</button>
+          <button type="button" className="secondary-button" onClick={props.onExportEvent} disabled={props.busy || !event || !hasDesktopBridge}>Export event</button>
           <ConfirmAction className="secondary-button" label="Delete event" question="Delete this event, its sessions and their photos?" confirmLabel="Yes, delete event" onConfirm={props.onDeleteEvent} disabled={!event || events.length < 2 || hasUnfinishedSessions} />
         </div>
       </div>
@@ -118,6 +123,6 @@ export function EventSetupCard(props: EventSetupCardProps): React.JSX.Element {
         <button type="button" className="start-button" onClick={props.onSaveEvent} disabled={hasUnfinishedSessions}>Save and use this event</button>
       </div>}
       {props.eventMessage && <p className="event-message" role="status">{props.eventMessage}</p>}
-    </details>
+    </section>
   );
 }

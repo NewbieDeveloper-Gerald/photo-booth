@@ -49,6 +49,29 @@ import type { ActiveEvent, EventSettings } from '../shared/types/event';
 import type { RemoteCommand } from '../shared/types/remote-guest';
 import type { UnfinishedSession } from '../shared/types/session';
 
+type OperatorTab = 'studio' | 'event' | 'hardware' | 'sharing';
+
+const OPERATOR_TABS: Array<{ id: OperatorTab; label: string }> = [
+  { id: 'studio', label: 'Studio' },
+  { id: 'event', label: 'Event' },
+  { id: 'hardware', label: 'Hardware' },
+  { id: 'sharing', label: 'Sharing' },
+];
+
+const ICON_CAMERA = (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+    <path d="M4 8.5A2.5 2.5 0 0 1 6.5 6h2l1.4-2h4.2l1.4 2h2A2.5 2.5 0 0 1 20 8.5v9A2.5 2.5 0 0 1 17.5 20h-11A2.5 2.5 0 0 1 4 17.5z" />
+    <circle cx="12" cy="13" r="3.5" />
+  </svg>
+);
+
+const ICON_LOCK = (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+    <rect x="5" y="11" width="14" height="10" rx="2" />
+    <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+  </svg>
+);
+
 const resolutionOptions: Array<{ value: CameraResolution; label: string }> = [
   { value: 'best', label: 'Best available' },
   { value: '1280x720', label: 'HD · 1280 × 720' },
@@ -57,6 +80,7 @@ const resolutionOptions: Array<{ value: CameraResolution; label: string }> = [
 ];
 
 export function App(): React.JSX.Element {
+  const [activeTab, setActiveTab] = useState<OperatorTab>('studio');
   const [countdownSeconds, setCountdownSeconds] = useState(10);
   const [status, setStatus] = useState('Checking for cameras…');
   const [errorMessage, setErrorMessage] = useState('');
@@ -682,13 +706,31 @@ export function App(): React.JSX.Element {
     return document ? [templateToBooth(document, event?.name ?? null)] : [];
   }), [layoutChoices, layoutDocuments, event?.name]);
 
+  const effectiveTab: OperatorTab = session.screen === 'ready' ? activeTab : 'studio';
+
   return (
     <main className={`booth-app${adminLocked ? ' kiosk' : ''}`} style={{ '--event-primary': event?.primaryColor ?? DEFAULT_PRIMARY_COLOR, '--event-accent': event?.accentColor ?? DEFAULT_ACCENT_COLOR } as React.CSSProperties}>
       {!adminLocked && <header className="topbar">
-        <div className="brand"><span className="brand-mark">B</span><span>BOOTHWRIGHT <b>STUDIO</b></span></div>
+        <div className="brand"><span className="brand-mark">B</span><span>BOOTHWRIGHT</span></div>
+        <nav className="nav-tabs" role="tablist" aria-label="Workspace sections">
+          {OPERATOR_TABS.map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={effectiveTab === tab.id}
+              className={`nav-tab${effectiveTab === tab.id ? ' active' : ''}`}
+              disabled={session.screen !== 'ready'}
+              onClick={() => setActiveTab(tab.id)}
+            >
+              {tab.label}
+              {tab.id === 'sharing' && !pinConfigured && <span className="nav-dot" aria-hidden="true" />}
+            </button>
+          ))}
+        </nav>
         <div className="connection">
           {pinConfigured && <button type="button" className="secondary-button topbar-button" onClick={lockGuestMode}>Lock for guests</button>}
-          <span className={`connection-dot ${cameraReady ? 'online' : ''}`} />{status}
+          <span className="status-pill"><span className={`connection-dot ${cameraReady ? 'online' : ''}`} /><span>{status}</span></span>
         </div>
       </header>}
       <section className={`workspace${adminLocked ? ' booth-workspace' : ''}`}>
@@ -731,130 +773,202 @@ export function App(): React.JSX.Element {
           onExit={() => { setBoothMenuOpen(false); setExitPrompt(true); setExitPin(''); setPinError(''); }}
           onOpenConsent={() => setConsentOpen(true)}
         /> : (<>
-          <div className="stage-heading">
-            {eventLogoDataUrl && <img className="event-brand-logo" src={eventLogoDataUrl} alt={`${event?.name ?? 'Event'} logo`} />}
-            <div>
-              <p className="eyebrow">{session.screen === 'ready' ? 'PHOTO SESSION' : session.screen === 'capturing' ? 'SESSION IN PROGRESS' : session.screen === 'finished' ? 'FINISHED LAYOUT' : 'REVIEW YOUR PHOTOS'}</p>
-              <h1>{session.screen === 'ready' ? (event?.welcomeText || 'Frame the moment.') : session.screen === 'capturing' ? `Photo ${session.currentSlot} of ${slotCount}` : session.screen === 'finished' ? (event?.thankYouText || DEFAULT_THANK_YOU_TEXT) : 'Choose a favorite.'}</h1>
-              <p className="subheading">{session.screen === 'ready' ? `Ready for ${event?.name ?? 'your event'}${event?.eventDate ? ` · ${event.eventDate}` : ''}. Check the preview, then start a session.` : session.screen === 'capturing' ? 'Stay in frame. Your original photo is saved directly to the session folder.' : session.screen === 'finished' ? 'The selected print-size image is saved with this session.' : 'Retake just one slot if needed. Your other photos will stay exactly as they are.'}</p>
+          {/* Keep the Studio pane mounted so the live <video> element never detaches across tab switches. */}
+          <div className="tab-pane" role="tabpanel" hidden={effectiveTab !== 'studio'}>
+            <div className="stage-heading">
+              <div className="stage-title">
+                {eventLogoDataUrl && <img className="event-brand-logo" src={eventLogoDataUrl} alt={`${event?.name ?? 'Event'} logo`} />}
+                <div>
+                  <h1>{session.screen === 'ready' ? (event?.welcomeText || 'Frame the moment.') : session.screen === 'capturing' ? `Photo ${session.currentSlot} of ${slotCount}` : session.screen === 'finished' ? (event?.thankYouText || DEFAULT_THANK_YOU_TEXT) : 'Choose a favorite.'}</h1>
+                  <p className="subheading">{session.screen === 'ready' ? `${event?.name ?? 'Default Event'}${event?.eventDate ? ` · ${event.eventDate}` : ''}` : session.screen === 'capturing' ? 'Stay in frame — saving original directly to the session folder.' : session.screen === 'finished' ? 'Print-size layout saved with this session.' : 'Retake any single slot without affecting the rest.'}</p>
+                </div>
+              </div>
+              <div className="live-badge"><span /> {session.screen === 'capturing' ? 'Capturing' : session.screen === 'review' ? 'Review' : session.screen === 'finished' ? 'Layout ready' : isSimulatedDeviceId(selectedCameraId) ? 'Test camera' : 'Live camera'}</div>
             </div>
-            <div className="live-badge"><span /> {session.screen === 'capturing' ? 'CAPTURING' : session.screen === 'review' ? 'SESSION REVIEW' : session.screen === 'finished' ? 'LAYOUT READY' : isSimulatedDeviceId(selectedCameraId) ? 'TEST CAMERA' : 'LOCAL CAMERA'}</div>
-          </div>
-          <div className="preview-card">
-            <video ref={videoRef} className="camera-video" autoPlay playsInline muted aria-label="Mirrored live camera preview" />
-            {!cameraReady && <div className="preview-empty"><div className="camera-glyph">◉</div><strong>{cameras.length ? 'Connecting to your camera…' : 'No camera preview yet'}</strong><span>Connect a webcam or select a camera below.</span></div>}
-            {session.screen === 'finished' && session.finalOutputUrl && <div className="final-output"><img src={session.finalOutputUrl} alt="Finished 4 by 6 photo layout" /></div>}
-            {session.screen === 'finished' && (session.animationUrl || session.animationNote) && <div className="animation-extra" aria-label="Animated extra">
-              {session.animationUrl && <img src={session.animationUrl} alt="Animated loop of this session" />}
-              {session.animationNote && <p className="gallery-hint">{session.animationNote}</p>}
-              <p className="gallery-hint">The loop and the boomerang are listed with the photos on the download page. They stay small on purpose so a phone can open them on mobile data.</p>
-            </div>}
-            {session.photoPreviewUrl && <div className="captured-photo"><img src={session.photoPreviewUrl} alt={`Saved photo ${session.currentSlot}`} /><span>PHOTO {session.currentSlot} SAVED</span></div>}
-            {session.countdown !== null && <div className="countdown-overlay" aria-live="assertive"><span>{session.countdown}</span></div>}
-            <div className="preview-meta"><span>{actualResolution || (cameraReady ? 'Camera ready' : 'Waiting for camera')}</span><span className="mirror-label">MIRRORED</span></div>
-          </div>
-          {session.screen === 'ready' && event?.filterChoiceEnabled && <FilterPicker selected={selectedFilterId} onSelect={setSelectedFilterId} disabled={isBusy || unfinishedSessions.length > 0} />}
-          {session.screen === 'ready' && <LayoutPicker choices={layoutChoices.map((summary) => ({ summary, document: layoutDocuments[summary.id] ?? null }))} selectedId={selectedLayoutId} onSelect={setSelectedLayoutId} disabled={isBusy || unfinishedSessions.length > 0} />}
-          <div className="controls-grid">
-            <label className="control-field"><span>CAMERA</span><select value={selectedCameraId} onChange={(e) => void handleCameraChange(e.target.value)} disabled={isBusy || session.screen === 'review' || session.screen === 'finished' || !cameras.length}><option value="" disabled>Select a camera</option>{cameras.map((item, index) => <option key={item.deviceId || index} value={item.deviceId}>{item.label || `Camera ${index + 1}`}</option>)}</select></label>
-            <label className="control-field"><span>PREVIEW QUALITY</span><select value={resolution} onChange={(e) => void handleResolutionChange(e.target.value as CameraResolution)} disabled={isBusy || session.screen === 'review' || session.screen === 'finished'}>{resolutionOptions.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</select></label>
-            <label className="control-field countdown-setting"><span>COUNTDOWN</span><select value={countdownSeconds} onChange={(e) => void handleCountdownChange(Number(e.target.value))} disabled={isBusy || session.screen === 'review' || session.screen === 'finished'}>{Array.from({ length: 8 }, (_, index) => index + 3).map((seconds) => <option key={seconds} value={seconds}>{seconds} seconds</option>)}</select></label>
-            {(session.screen === 'ready' || session.screen === 'finished') && <label className="control-field"><span>PRINTER</span><select aria-label="Printer" value={selectedPrinterName} onChange={(e) => handlePrinterChange(e.target.value)} disabled={session.busy || !window.photobooth}><option value="">Select a printer</option>{printers.map((printer) => <option key={printer.name} value={printer.name}>{printer.displayName || printer.name}{printer.isDefault ? ' · Default' : ''}</option>)}</select></label>}
-            {session.screen === 'ready' && <label className="control-field"><span>PUBLIC DOWNLOAD URL (HTTPS)</span><input aria-label="Public HTTPS download URL" type="url" placeholder="https://photos.example.com" value={downloadBaseUrl} onChange={(e) => setDownloadBaseUrl(e.target.value)} onBlur={() => void savePreference('downloadBaseUrl', downloadBaseUrl.trim().replace(/\/$/, '')).catch(() => setErrorMessage('Enter a valid HTTPS site URL.'))} disabled={session.busy || !window.photobooth} /></label>}
-            {session.screen === 'ready' && <label className="control-field"><span>LOW-DISK WARNING (GB)</span><input aria-label="Low-disk warning threshold in gigabytes" type="number" min="0" max="1000" step="0.1" value={diskWarningGB} onChange={(e) => setDiskWarningGB(e.target.value)} onBlur={saveDiskWarning} disabled={session.busy || !window.photobooth} /></label>}
-            {session.screen === 'ready' && <label className="control-field"><span>RETAKES PER SESSION</span><div className="retake-limit-control"><input aria-label="Retakes per session" type="number" min="0" step="1" value={retakeLimitDraft} placeholder="0+" onChange={(e) => setRetakeLimitDraft(e.target.value)} onBlur={saveRetakeLimitDraft} disabled={session.busy || !window.photobooth || event?.retakeLimit === -1} /><button type="button" className="unlimited-button" onClick={() => void handleRetakeLimitChange(event?.retakeLimit === -1 ? 3 : -1)} disabled={session.busy || !window.photobooth}>{event?.retakeLimit === -1 ? 'Use a limit' : 'Unlimited'}</button></div></label>}
-            {session.screen === 'review' ? <button className="start-button" type="button" onClick={() => void session.handleContinue()} disabled={isBusy}>Continue <span aria-hidden="true">→</span></button>
-              : session.screen === 'finished' ? <><ConfirmAction className="secondary-button" label="Delete session" question="Delete this session and its photos?" confirmLabel="Yes, delete session" onConfirm={() => void session.handleDeleteSession()} disabled={session.busy} /><button className="secondary-button" type="button" onClick={() => void handleReprint()} disabled={session.busy || !selectedPrinterName}>Reprint</button><button className="start-button" type="button" onClick={session.returnToReady} disabled={session.busy}>Back to start</button></>
-                : <><button className="secondary-button" type="button" onClick={() => void handleExportEvent()} disabled={session.busy || !event || !window.photobooth}>Export event</button><button className="start-button" type="button" onClick={session.handleStartSession} disabled={!cameraReady || !event || !pinConfigured || isBusy || unfinishedSessions.length > 0}>Start session <span aria-hidden="true">→</span></button></>}
-          </div>
-          {session.screen === 'ready' && <section className="panel" aria-label="This session">
-            <h2>This session</h2>
-            {unfinishedSessions.length > 0 && <RecoveryCard session={unfinishedSessions[0]!} busy={session.busy} cameraReady={cameraReady} onResume={() => void session.handleResumeSession(unfinishedSessions[0]!)} onDiscard={() => void session.handleDiscardSession(unfinishedSessions[0]!)} />}
-            {queueWarning && <p className="pin-error" role="alert">{queueWarning}</p>}
-            {uploadQueue && <UploadQueueCard summary={uploadQueue} />}
-            {retention && <RetentionNote status={retention} />}
-          </section>}
-          {session.screen === 'ready' && <section className="panel" aria-label="Guests and sharing">
-            <h2>Guests and sharing</h2>
-            <RemoteGuestCard info={remoteInfo} busy={session.busy} error={remoteError}
-              onToggle={(enabled) => void handleRemoteToggle(enabled)} onRotate={() => void handleRemoteRotateLink()} />
-            <UsbScreenCard
-              status={usbLink}
-              remoteEnabled={Boolean(remoteInfo?.enabled)}
+            {!pinConfigured && session.screen === 'ready' && (
+              <div className="setup-banner" role="status">
+                <span>Set an admin PIN to unlock guest sessions and kiosk mode.</span>
+                <button type="button" className="secondary-button" onClick={() => setActiveTab('sharing')}>Set up PIN</button>
+              </div>
+            )}
+            <div className="preview-card">
+              <video ref={videoRef} className="camera-video" autoPlay playsInline muted aria-label="Mirrored live camera preview" />
+              {!cameraReady && <div className="preview-empty"><div className="camera-glyph">{ICON_CAMERA}</div><strong>{cameras.length ? 'Connecting to camera…' : 'No camera connected'}</strong><span>Connect a camera or pick a source below.</span></div>}
+              {session.screen === 'finished' && session.finalOutputUrl && <div className="final-output"><img src={session.finalOutputUrl} alt="Finished 4 by 6 photo layout" /></div>}
+              {session.screen === 'finished' && (session.animationUrl || session.animationNote) && <div className="animation-extra" aria-label="Animated extra">
+                {session.animationUrl && <img src={session.animationUrl} alt="Animated loop of this session" />}
+                {session.animationNote && <p className="gallery-hint">{session.animationNote}</p>}
+              </div>}
+              {session.photoPreviewUrl && <div className="captured-photo"><img src={session.photoPreviewUrl} alt={`Saved photo ${session.currentSlot}`} /><span>PHOTO {session.currentSlot} SAVED</span></div>}
+              {session.countdown !== null && <div className="countdown-overlay" aria-live="assertive"><span>{session.countdown}</span></div>}
+              <div className="preview-meta"><span>{actualResolution || (cameraReady ? 'Camera ready' : 'Waiting for camera')}</span><span className="mirror-label">MIRRORED</span></div>
+            </div>
+            <div className="controls-grid">
+              <label className="control-field"><span>CAMERA</span><select value={selectedCameraId} onChange={(e) => void handleCameraChange(e.target.value)} disabled={isBusy || session.screen === 'review' || session.screen === 'finished' || !cameras.length}><option value="" disabled>Select a camera</option>{cameras.map((item, index) => <option key={item.deviceId || index} value={item.deviceId}>{item.label || `Camera ${index + 1}`}</option>)}</select></label>
+              <label className="control-field countdown-setting"><span>COUNTDOWN</span><select value={countdownSeconds} onChange={(e) => void handleCountdownChange(Number(e.target.value))} disabled={isBusy || session.screen === 'review' || session.screen === 'finished'}>{Array.from({ length: 8 }, (_, index) => index + 3).map((seconds) => <option key={seconds} value={seconds}>{seconds} seconds</option>)}</select></label>
+              {session.screen === 'ready' && <label className="control-field"><span>RETAKES PER SESSION</span><div className="retake-limit-control"><input aria-label="Retakes per session" type="number" min="0" step="1" value={retakeLimitDraft} placeholder="0+" onChange={(e) => setRetakeLimitDraft(e.target.value)} onBlur={saveRetakeLimitDraft} disabled={session.busy || !window.photobooth || event?.retakeLimit === -1} /><button type="button" className="unlimited-button" onClick={() => void handleRetakeLimitChange(event?.retakeLimit === -1 ? 3 : -1)} disabled={session.busy || !window.photobooth}>{event?.retakeLimit === -1 ? 'Limit' : 'Unlimited'}</button></div></label>}
+              {(session.screen === 'ready' || session.screen === 'finished') && <label className="control-field"><span>PRINTER</span><select aria-label="Printer" value={selectedPrinterName} onChange={(e) => handlePrinterChange(e.target.value)} disabled={session.busy || !window.photobooth}><option value="">Select a printer</option>{printers.map((printer) => <option key={printer.name} value={printer.name}>{printer.displayName || printer.name}{printer.isDefault ? ' · Default' : ''}</option>)}</select></label>}
+              <div className="controls-actions">
+                {session.screen === 'review' ? <button className="start-button" type="button" onClick={() => void session.handleContinue()} disabled={isBusy}>Continue <span aria-hidden="true">→</span></button>
+                  : session.screen === 'finished' ? <><ConfirmAction className="secondary-button" label="Delete session" question="Delete this session and its photos?" confirmLabel="Yes, delete session" onConfirm={() => void session.handleDeleteSession()} disabled={session.busy} /><button className="secondary-button" type="button" onClick={() => void handleReprint()} disabled={session.busy || !selectedPrinterName}>Reprint</button><button className="start-button" type="button" onClick={session.returnToReady} disabled={session.busy}>Back to start</button></>
+                    : <button className="start-button" type="button" onClick={session.handleStartSession} disabled={!cameraReady || !event || !pinConfigured || isBusy || unfinishedSessions.length > 0}>Start session <span aria-hidden="true">→</span></button>}
+              </div>
+            </div>
+            {session.screen === 'ready' && unfinishedSessions.length > 0 && <RecoveryCard session={unfinishedSessions[0]!} busy={session.busy} cameraReady={cameraReady} onResume={() => void session.handleResumeSession(unfinishedSessions[0]!)} onDiscard={() => void session.handleDiscardSession(unfinishedSessions[0]!)} />}
+            {session.screen === 'ready' && event?.filterChoiceEnabled && <FilterPicker selected={selectedFilterId} onSelect={setSelectedFilterId} disabled={isBusy || unfinishedSessions.length > 0} />}
+            {session.screen === 'ready' && <LayoutPicker choices={layoutChoices.map((summary) => ({ summary, document: layoutDocuments[summary.id] ?? null }))} selectedId={selectedLayoutId} onSelect={setSelectedLayoutId} disabled={isBusy || unfinishedSessions.length > 0} />}
+            {session.screen === 'finished' && <p className="share-status" role="status">{session.shareUrl ? <>Scan to download: <a href={session.shareUrl} target="_blank" rel="noreferrer">{session.shareUrl}</a> · {session.shareStatus}</> : session.shareStatus}</p>}
+            {session.screen === 'finished' && session.shareUrl && <SendLinkCard
+              qrDataUrl={session.shareQrDataUrl}
+              link={session.shareUrl}
+              enabled={event?.sendLinkEnabled ?? true}
               busy={session.busy}
-              onRefresh={() => void refreshUsbLink()}
-              onConnect={async () => { if (!window.photobooth) throw new Error('The cable link needs the desktop app.'); setUsbLink(await window.photobooth.connectUsbLink()); }}
-              onDisconnect={async () => { if (window.photobooth) setUsbLink(await window.photobooth.disconnectUsbLink()); }} />
-            <AnalyticsCard downloadBaseUrl={downloadBaseUrl} />
-          </section>}
-          {session.screen === 'ready' && <section className="panel" aria-label="Hardware">
-            <h2>Hardware</h2>
-            <CameraSourceCard
-              status={tetherStatus}
-              selectedCameraId={selectedCameraId}
-              busy={session.busy}
-              onRefresh={() => { void refreshTetherStatus(); void refreshCameras(); }}
-              onUseWebcam={useWebcamFallback} />
-            <CameraSettingsCard
-              camera={edsdkCamera}
-              deviceId={selectedCameraId}
-              simulatedEnabled={simulatedCameraEnabled}
-              busy={session.busy || isBusy}
-              onToggleSimulated={handleSimulatedCameraToggle}
-              onNotice={setErrorMessage} />
-            {printSummary && <PrintQueueCard summary={printSummary} jobs={printJobs} busy={session.busy} onSetPaused={(paused) => void handleSetPrintPaused(paused)} onCancel={(jobId) => void handleCancelPrintJob(jobId)} />}
-            <PrinterProfileCard
-              profiles={printerProfiles}
-              printers={printers.map((printer) => ({ name: printer.name, displayName: printer.displayName }))}
-              busy={session.busy}
-              onSave={handleSavePrinterProfile}
-              onDelete={handleDeletePrinterProfile}
-              onChecked={handleCheckPrinterProfile}
-              onTestPrint={handleTestPrintProfile} />
-          </section>}
-          {session.screen === 'ready' && <EventSetupCard
-            event={event}
-            events={events}
-            eventDraft={eventDraft}
-            eventLogoDataUrl={eventLogoDataUrl}
-            eventMessage={eventMessage}
-            templates={templates}
-            attractMedia={attractMedia}
-            galleryPasswordDraft={galleryPasswordDraft}
-            galleryLink={galleryLink}
-            busy={session.busy}
-            hasUnfinishedSessions={unfinishedSessions.length > 0}
-            hasDesktopBridge={Boolean(window.photobooth)}
-            onDraftChange={setEventDraft}
-            onSelectEvent={(id) => void handleSelectEvent(id)}
-            onNewEvent={handleNewEvent}
-            onDuplicateEvent={() => void handleDuplicateEvent()}
-            onDeleteEvent={() => void handleDeleteEvent()}
-            onOpenLayoutEditor={() => setEditorOpen(true)}
-            onGalleryPasswordChange={setGalleryPasswordDraft}
-            onShowGalleryLink={() => void handleShowGalleryLink()}
-            onRemoveGalleryPassword={() => void handleRemoveGalleryPassword()}
-            onPreviewAttract={() => setAttractVisible(true)}
-            onAddAttractMedia={() => void handleAddAttractMedia()}
-            onRemoveAttractMedia={(mediaId) => void handleRemoveAttractMedia(mediaId)}
-            onChooseEventLogo={() => void handleChooseEventLogo()}
-            onSaveEvent={() => void handleSaveEvent()} />}
-          {session.screen === 'ready' && <AdminSecurityCard
-            pinConfigured={pinConfigured}
-            pinDraft={pinDraft}
-            pinConfirm={pinConfirm}
-            currentPinDraft={currentPinDraft}
-            pinError={pinError}
-            consentText={consentText}
-            onPinDraftChange={setPinDraft}
-            onPinConfirmChange={setPinConfirm}
-            onCurrentPinChange={setCurrentPinDraft}
-            onSavePin={() => void savePin()}
-            onConsentChange={setConsentText}
-            onConsentBlur={() => void savePreference('consentText', consentText).catch((error: unknown) => setPinError(toErrorMessage(error, 'Could not save consent text.')))}
-            onLockGuestMode={lockGuestMode}
-            onOpenHelp={() => setHelpOpen(true)}
-            onRequestExit={() => { setExitPrompt(true); setExitPin(''); setPinError(''); }} />}
+              onSend={handleSendLink} />}
+            {session.screen === 'finished' && <p className={`print-status ${printStatus.startsWith('Failed') ? 'failed' : printStatus.startsWith('Done') ? 'done' : ''}`} role="status">{printStatus}</p>}
+            {session.screen === 'finished' && event && <p className="print-limit-note">Prints this session: {printJobs.filter((job) => job.sessionId === session.sessionId && job.status !== 'cancelled').length} of {event.printLimitPerSession}{printSummary?.paperWarning ? ` · ${printSummary.paperWarning}` : ''}</p>}
+            {session.screen === 'capturing' && <SlotProgress slotCount={slotCount} currentSlot={session.currentSlot} capturedSlots={session.capturedSlots} />}
+            {session.screen === 'review' && session.reviewRecord && <ReviewSection record={session.reviewRecord} images={session.reviewImages} isBusy={isBusy} cameraReady={cameraReady} onRetake={(slot) => void session.handleRetake(slot)} onRevert={(slot) => void session.handleRevert(slot)} />}
+          </div>
+
+          {effectiveTab === 'event' && (
+            <div className="tab-pane" role="tabpanel">
+              <EventSetupCard
+                event={event}
+                events={events}
+                eventDraft={eventDraft}
+                eventLogoDataUrl={eventLogoDataUrl}
+                eventMessage={eventMessage}
+                templates={templates}
+                attractMedia={attractMedia}
+                galleryPasswordDraft={galleryPasswordDraft}
+                galleryLink={galleryLink}
+                busy={session.busy}
+                hasUnfinishedSessions={unfinishedSessions.length > 0}
+                hasDesktopBridge={Boolean(window.photobooth)}
+                onDraftChange={setEventDraft}
+                onSelectEvent={(id) => void handleSelectEvent(id)}
+                onNewEvent={handleNewEvent}
+                onDuplicateEvent={() => void handleDuplicateEvent()}
+                onDeleteEvent={() => void handleDeleteEvent()}
+                onOpenLayoutEditor={() => setEditorOpen(true)}
+                onGalleryPasswordChange={setGalleryPasswordDraft}
+                onShowGalleryLink={() => void handleShowGalleryLink()}
+                onRemoveGalleryPassword={() => void handleRemoveGalleryPassword()}
+                onPreviewAttract={() => setAttractVisible(true)}
+                onAddAttractMedia={() => void handleAddAttractMedia()}
+                onRemoveAttractMedia={(mediaId) => void handleRemoveAttractMedia(mediaId)}
+                onChooseEventLogo={() => void handleChooseEventLogo()}
+                onExportEvent={() => void handleExportEvent()}
+                onSaveEvent={() => void handleSaveEvent()} />
+            </div>
+          )}
+
+          {effectiveTab === 'hardware' && (
+            <div className="tab-pane" role="tabpanel">
+              <div className="tab-header">
+                <h1>Hardware</h1>
+                <p className="subheading">Camera host, preview quality, printers, and storage alerts.</p>
+              </div>
+              <section className="panel" aria-label="Camera">
+                <h2>Camera</h2>
+                <div className="settings-bar">
+                  <label className="control-field"><span>PREVIEW QUALITY</span><select value={resolution} onChange={(e) => void handleResolutionChange(e.target.value as CameraResolution)} disabled={isBusy}>{resolutionOptions.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</select></label>
+                </div>
+                <CameraSourceCard
+                  status={tetherStatus}
+                  selectedCameraId={selectedCameraId}
+                  busy={session.busy}
+                  onRefresh={() => { void refreshTetherStatus(); void refreshCameras(); }}
+                  onUseWebcam={useWebcamFallback} />
+                <CameraSettingsCard
+                  camera={edsdkCamera}
+                  deviceId={selectedCameraId}
+                  simulatedEnabled={simulatedCameraEnabled}
+                  busy={session.busy || isBusy}
+                  onToggleSimulated={handleSimulatedCameraToggle}
+                  onNotice={setErrorMessage} />
+              </section>
+              <section className="panel" aria-label="Printing and storage">
+                <h2>Printing &amp; storage</h2>
+                <div className="settings-bar">
+                  <label className="control-field"><span>LOW-DISK WARNING (GB)</span><input aria-label="Low-disk warning threshold in gigabytes" type="number" min="0" max="1000" step="0.1" value={diskWarningGB} onChange={(e) => setDiskWarningGB(e.target.value)} onBlur={saveDiskWarning} disabled={session.busy || !window.photobooth} /></label>
+                </div>
+                {printSummary && <PrintQueueCard summary={printSummary} jobs={printJobs} busy={session.busy} onSetPaused={(paused) => void handleSetPrintPaused(paused)} onCancel={(jobId) => void handleCancelPrintJob(jobId)} />}
+                <PrinterProfileCard
+                  profiles={printerProfiles}
+                  printers={printers.map((printer) => ({ name: printer.name, displayName: printer.displayName }))}
+                  busy={session.busy}
+                  onSave={handleSavePrinterProfile}
+                  onDelete={handleDeletePrinterProfile}
+                  onChecked={handleCheckPrinterProfile}
+                  onTestPrint={handleTestPrintProfile} />
+              </section>
+            </div>
+          )}
+
+          {effectiveTab === 'sharing' && (
+            <div className="tab-pane" role="tabpanel">
+              <div className="tab-header">
+                <h1>Sharing &amp; access</h1>
+                <p className="subheading">Guest download links, secondary screens, sync queue, and operator PIN.</p>
+              </div>
+              {!pinConfigured && <AdminSecurityCard
+                pinConfigured={pinConfigured}
+                pinDraft={pinDraft}
+                pinConfirm={pinConfirm}
+                currentPinDraft={currentPinDraft}
+                pinError={pinError}
+                consentText={consentText}
+                onPinDraftChange={setPinDraft}
+                onPinConfirmChange={setPinConfirm}
+                onCurrentPinChange={setCurrentPinDraft}
+                onSavePin={() => void savePin()}
+                onConsentChange={setConsentText}
+                onConsentBlur={() => void savePreference('consentText', consentText).catch((error: unknown) => setPinError(toErrorMessage(error, 'Could not save consent text.')))}
+                onLockGuestMode={lockGuestMode}
+                onOpenHelp={() => setHelpOpen(true)}
+                onRequestExit={() => { setExitPrompt(true); setExitPin(''); setPinError(''); }} />}
+              <section className="panel" aria-label="Guests and sharing">
+                <h2>Guest sharing &amp; sync</h2>
+                <div className="settings-bar">
+                  <label className="control-field"><span>PUBLIC DOWNLOAD URL (HTTPS)</span><input aria-label="Public HTTPS download URL" type="url" placeholder="https://photos.example.com" value={downloadBaseUrl} onChange={(e) => setDownloadBaseUrl(e.target.value)} onBlur={() => void savePreference('downloadBaseUrl', downloadBaseUrl.trim().replace(/\/$/, '')).catch(() => setErrorMessage('Enter a valid HTTPS site URL.'))} disabled={session.busy || !window.photobooth} /></label>
+                </div>
+                <RemoteGuestCard info={remoteInfo} busy={session.busy} error={remoteError}
+                  onToggle={(enabled) => void handleRemoteToggle(enabled)} onRotate={() => void handleRemoteRotateLink()} />
+                <UsbScreenCard
+                  status={usbLink}
+                  remoteEnabled={Boolean(remoteInfo?.enabled)}
+                  busy={session.busy}
+                  onRefresh={() => void refreshUsbLink()}
+                  onConnect={async () => { if (!window.photobooth) throw new Error('The cable link needs the desktop app.'); setUsbLink(await window.photobooth.connectUsbLink()); }}
+                  onDisconnect={async () => { if (window.photobooth) setUsbLink(await window.photobooth.disconnectUsbLink()); }} />
+                <AnalyticsCard downloadBaseUrl={downloadBaseUrl} />
+                {queueWarning && <p className="pin-error" role="alert">{queueWarning}</p>}
+                {uploadQueue && <UploadQueueCard summary={uploadQueue} />}
+                {retention && <RetentionNote status={retention} />}
+              </section>
+              {pinConfigured && <section className="panel" aria-label="Operator access">
+                <h2>Operator access</h2>
+                <AdminSecurityCard
+                  pinConfigured={pinConfigured}
+                  pinDraft={pinDraft}
+                  pinConfirm={pinConfirm}
+                  currentPinDraft={currentPinDraft}
+                  pinError={pinError}
+                  consentText={consentText}
+                  onPinDraftChange={setPinDraft}
+                  onPinConfirmChange={setPinConfirm}
+                  onCurrentPinChange={setCurrentPinDraft}
+                  onSavePin={() => void savePin()}
+                  onConsentChange={setConsentText}
+                  onConsentBlur={() => void savePreference('consentText', consentText).catch((error: unknown) => setPinError(toErrorMessage(error, 'Could not save consent text.')))}
+                  onLockGuestMode={lockGuestMode}
+                  onOpenHelp={() => setHelpOpen(true)}
+                  onRequestExit={() => { setExitPrompt(true); setExitPin(''); setPinError(''); }} />
+              </section>}
+            </div>
+          )}
+
           {editorOpen && window.photobooth && <TemplateEditor
             bridge={window.photobooth}
             logoDataUrl={eventLogoDataUrl}
@@ -868,19 +982,7 @@ export function App(): React.JSX.Element {
         {consentOpen && <ConsentDialog text={event?.consentText.trim() ? event.consentText : consentText} onDecline={() => setConsentOpen(false)} onAccept={() => void session.confirmConsentAndStart()} />}
         {helpOpen && <HotkeyHelp onClose={() => setHelpOpen(false)} />}
         {exitPrompt && <ExitDialog pin={exitPin} error={pinError} onPinChange={setExitPin} onCancel={() => { setExitPrompt(false); setExitPin(''); setPinError(''); }} onSubmit={() => void submitExit()} />}
-        {session.screen === 'finished' && !adminLocked && <p className="share-status" role="status">{session.shareUrl ? <>Scan to download: <a href={session.shareUrl} target="_blank" rel="noreferrer">{session.shareUrl}</a> · {session.shareStatus}</> : session.shareStatus}</p>}
-        {session.screen === 'finished' && !adminLocked && session.shareUrl && <SendLinkCard
-          qrDataUrl={session.shareQrDataUrl}
-          link={session.shareUrl}
-          enabled={event?.sendLinkEnabled ?? true}
-          busy={session.busy}
-          onSend={handleSendLink} />}
-        {session.screen === 'finished' && !adminLocked && <p className={`print-status ${printStatus.startsWith('Failed') ? 'failed' : printStatus.startsWith('Done') ? 'done' : ''}`} role="status">{printStatus}</p>}
-        {session.screen === 'finished' && !adminLocked && event && <p className="print-limit-note">Prints this session: {printJobs.filter((job) => job.sessionId === session.sessionId && job.status !== 'cancelled').length} of {event.printLimitPerSession}{printSummary?.paperWarning ? ` · ${printSummary.paperWarning}` : ''}</p>}
-        {session.screen === 'capturing' && !adminLocked && <SlotProgress slotCount={slotCount} currentSlot={session.currentSlot} capturedSlots={session.capturedSlots} />}
-        {session.screen === 'review' && !adminLocked && session.reviewRecord && <ReviewSection record={session.reviewRecord} images={session.reviewImages} isBusy={isBusy} cameraReady={cameraReady} onRetake={(slot) => void session.handleRetake(slot)} onRevert={(slot) => void session.handleRevert(slot)} />}
         {!adminLocked && errorMessage && <p className="camera-error" role="alert">{errorMessage}<button type="button" onClick={() => void refreshCameras()}>Retry</button></p>}
-        {!adminLocked && !errorMessage && <p className="helper-note">Originals stay on this booth. No photos are uploaded in this feature.</p>}
       </section>
       {adminLocked && <div className="kiosk-lock">
         {showUnlock ? <div className="kiosk-lock-form">
@@ -890,9 +992,9 @@ export function App(): React.JSX.Element {
             <button type="button" className="secondary-button" onClick={() => { setShowUnlock(false); setCurrentPinDraft(''); setPinError(''); }}>Cancel</button>
             <button type="button" onClick={() => void unlockAdmin()}>Unlock</button>
           </div>
-        </div> : <button type="button" className="kiosk-lock-button" aria-label="Operator unlock" onClick={() => { setShowUnlock(true); setPinError(''); }}><span aria-hidden="true">🔒</span> Operator</button>}
+        </div> : <button type="button" className="kiosk-lock-button" aria-label="Operator unlock" onClick={() => { setShowUnlock(true); setPinError(''); }}>{ICON_LOCK}<span>Operator</span></button>}
       </div>}
-      {!adminLocked && <footer className="app-footer"><span>OFFLINE-READY · PRIVATE BY DESIGN</span><span>{event?.name.toUpperCase() ?? 'CAMERA SETUP'}</span></footer>}
+      {!adminLocked && <footer className="app-footer"><span>Offline-ready · Private by design</span><span>Boothwright Studio</span></footer>}
       {attractVisible && event && <AttractScreen
         event={event}
         logoDataUrl={eventLogoDataUrl}

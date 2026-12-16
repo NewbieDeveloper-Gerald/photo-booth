@@ -89,6 +89,24 @@ const ICON_GRID = (
   </svg>
 );
 
+const ICON_CHEVRON = (
+  <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false">
+    <path d="M5.5 7.5 10 12l4.5-4.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+  </svg>
+);
+
+const ICON_CLOSE = (
+  <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false">
+    <path d="M5.5 5.5 14.5 14.5M14.5 5.5l-9 9" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" />
+  </svg>
+);
+
+const ICON_POWER = (
+  <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+    <path d="M12 3v9M7.2 6.2a7.5 7.5 0 1 0 9.6 0" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+  </svg>
+);
+
 const SCREEN_TITLES: Record<BoothScreen, string> = {
   start: 'START',
   template: 'START · CHOOSE TEMPLATE',
@@ -119,7 +137,7 @@ function BoothTitleBar({ screen, eventName, menuOpen, onToggleMenu, onClose }: T
       </div>
       <div className="booth-titlebar-actions">
         <button type="button" aria-label="Close the booth" className="booth-titlebar-close" onClick={onClose}>
-          <span aria-hidden="true">✕</span>
+          {ICON_CLOSE}
         </button>
         <button
           type="button"
@@ -128,7 +146,7 @@ function BoothTitleBar({ screen, eventName, menuOpen, onToggleMenu, onClose }: T
           aria-expanded={menuOpen}
           onClick={onToggleMenu}
         >
-          <span aria-hidden="true">⌄</span>
+          {ICON_CHEVRON}
         </button>
       </div>
     </header>
@@ -180,7 +198,7 @@ function StartScreen(props: StartScreenProps): React.JSX.Element {
         <div className="booth-menu" role="menu">
           <button type="button" role="menuitem" onClick={props.onOpenBrowse}>{ICON_GRID}<span>Browse photos</span></button>
           <button type="button" role="menuitem" onClick={props.onOpenSettings}>{ICON_GEAR}<span>Settings</span></button>
-          <button type="button" role="menuitem" onClick={props.onExit}><span aria-hidden="true">⏻</span><span>Exit booth</span></button>
+          <button type="button" role="menuitem" onClick={props.onExit}>{ICON_POWER}<span>Exit booth</span></button>
         </div>
       )}
     </div>

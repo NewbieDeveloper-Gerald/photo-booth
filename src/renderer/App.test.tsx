@@ -1,0 +1,29 @@
+// @vitest-environment jsdom
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
+import { App } from './App';
+
+describe('App minimalist tabbed workspace', () => {
+  it('opens on Studio and keeps the camera video mounted across tab switches', async () => {
+    render(<App />);
+
+    expect(screen.getByRole('tab', { name: 'Studio' }).getAttribute('aria-selected')).toBe('true');
+    await waitFor(() => expect(screen.getByText('Default Event')).toBeTruthy());
+
+    const video = screen.getByLabelText('Mirrored live camera preview');
+    expect(video.closest('[hidden]')).toBeNull();
+    expect(screen.getByRole('button', { name: /start session/i })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Set up PIN' }));
+    expect(screen.getByRole('tab', { name: 'Sharing' }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByRole('heading', { name: 'Create admin PIN' })).toBeTruthy();
+    expect(screen.getByLabelText('Mirrored live camera preview')).toBe(video);
+    expect(video.closest('[hidden]')).not.toBeNull();
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Event' }));
+    expect(screen.getByRole('heading', { name: /event details/i })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Hardware' }));
+    expect(screen.getByRole('heading', { name: 'Hardware' })).toBeTruthy();
+  });
+});
