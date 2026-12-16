@@ -187,10 +187,12 @@ export function setBackgroundColor(template: TemplateDocument, color: string): T
   return { ...template, elements: [{ id: 'background', kind: 'rect', layer: 0, x: 0, y: 0, width: template.page.widthPx, height: template.page.heightPx, color }, ...template.elements] };
 }
 
-/** Finds the topmost element under a point, which is what a click should select. */
+/** Finds the topmost element under a point, matching paint order (higher layer, then later in array). */
 export function elementAtPoint(template: TemplateDocument, point: { x: number; y: number }): TemplateElement | null {
-  const ordered = [...template.elements].sort((a, b) => b.layer - a.layer);
-  return ordered.find((element) => point.x >= element.x && point.x <= element.x + element.width && point.y >= element.y && point.y <= element.y + element.height) ?? null;
+  const ordered = template.elements
+    .map((element, index) => ({ element, index }))
+    .sort((a, b) => (b.element.layer - a.element.layer) || (b.index - a.index));
+  return ordered.find(({ element }) => point.x >= element.x && point.x <= element.x + element.width && point.y >= element.y && point.y <= element.y + element.height)?.element ?? null;
 }
 
 /** Every layout needs a page and at least one slot, so new ones copy the smallest default. */

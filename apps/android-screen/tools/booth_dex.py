@@ -24,7 +24,7 @@ WEBVIEW = "Landroid/webkit/WebView;"
 STRING = "Ljava/lang/String;"
 VOID, BOOL, INT = "V", "Z", "I"
 
-BOOTH_PREFIX = "http://127.0.0.1:47626"
+BOOTH_PREFIX = "http://127.0.0.1:47626/"
 NO_BOOTH_PAGE = (
     "<!doctype html><meta name=viewport content='width=device-width,initial-scale=1'>"
     "<style>html,body{height:100%}body{margin:0;display:flex;align-items:center;justify-content:center;"
@@ -337,7 +337,7 @@ def main_activity():
             vcall((WSETTINGS, "setSupportZoom", (VOID, (BOOL,))), 1, 4),
             vcall((WSETTINGS, "setBuiltInZoomControls", (VOID, (BOOL,))), 1, 4),
             vcall((WSETTINGS, "setDisplayZoomControls", (VOID, (BOOL,))), 1, 4),
-            vcall((WSETTINGS, "setMediaPlaybackRequiresUserGesture", (VOID, (BOOL,))), 1, 3),
+            vcall((WSETTINGS, "setMediaPlaybackRequiresUserGesture", (VOID, (BOOL,))), 1, 4),
             vcall((ACTIVITY, "setContentView", (VOID, (VIEW,))), 6, 0),
             hide,
             vcall((ACTIVITY, "getIntent", (INTENT, ())), 6), result_obj(2),

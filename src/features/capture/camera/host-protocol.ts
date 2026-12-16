@@ -59,6 +59,7 @@ export function isHostEvent(value: unknown): value is HostEvent {
 
 const HEADER_BYTES = 5;
 const KIND_OFFSET = 4;
+const MAX_FRAME_BYTES = 16 * 1024 * 1024;
 
 /** One complete message, ready to be written to the host's stdin. */
 export function encodeFrame(kind: number, payload: Uint8Array): Uint8Array {
@@ -94,6 +95,7 @@ export function createFrameParser(onFrame: (kind: number, payload: Uint8Array) =
       if (buffer.length < HEADER_BYTES) return;
       const length = new DataView(buffer.buffer, buffer.byteOffset, buffer.byteLength).getUint32(0, false);
       if (length < 1) throw new Error('The camera host sent a message with no kind byte.');
+      if (length > MAX_FRAME_BYTES) throw new Error('The camera host sent an oversized frame.');
       if (buffer.length < 4 + length) return;
       const kind = buffer[KIND_OFFSET]!;
       const payload = buffer.slice(HEADER_BYTES, 4 + length);

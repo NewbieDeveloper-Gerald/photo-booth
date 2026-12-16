@@ -11,7 +11,7 @@ It is a WebView around the page the booth already serves (F22). The desktop app 
 
 `BoothScreen-debug.apk` is built and committed here so it can be installed without a build machine.
 
-- **From a computer with platform-tools:** `adb install -r android/booth-screen/BoothScreen-debug.apk`
+- **From a computer with platform-tools:** `adb install -r apps/android-screen/BoothScreen-debug.apk`
 - **By hand:** copy the file to the phone (USB file transfer, email to yourself, any means) and tap
   it. Android will ask to allow installing from that source; allow it once.
 
@@ -35,7 +35,7 @@ Two ways, the same source:
 
 ```bash
 # A. Gradle, with the Android SDK installed (Android Studio or command-line tools)
-cd android/booth-screen
+cd apps/android-screen
 ./gradlew assembleDebug            # app/build/outputs/apk/debug/app-debug.apk
 
 # B. no Gradle, no SDK, no JDK — what produced the APK committed here

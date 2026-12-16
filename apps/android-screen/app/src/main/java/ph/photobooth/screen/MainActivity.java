@@ -6,8 +6,10 @@ import android.graphics.Color;
 import android.os.Bundle;
 import android.view.View;
 import android.view.WindowManager;
+import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
+import android.webkit.WebViewClient;
 
 /**
  * The booth screen on a phone or tablet, over a USB cable, in landscape.
@@ -22,8 +24,8 @@ import android.webkit.WebView;
  */
 public class MainActivity extends Activity {
 
-    /** Where the booth puts its guest screen over the cable. Anything else is refused. */
-    private static final String BOOTH_PREFIX = "http://127.0.0.1:47626";
+    /** Where the booth puts its guest screen over the cable. Trailing slash prevents host spoofing. */
+    private static final String BOOTH_PREFIX = "http://127.0.0.1:47626/";
 
     /** Shown when the app is opened without the booth having pressed Connect. */
     private static final String NO_BOOTH_PAGE =
@@ -55,6 +57,19 @@ public class MainActivity extends Activity {
         settings.setBuiltInZoomControls(false);
         settings.setDisplayZoomControls(false);
         settings.setMediaPlaybackRequiresUserGesture(false);
+        screen.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                String target = request == null || request.getUrl() == null ? null : request.getUrl().toString();
+                return target == null || !target.startsWith(BOOTH_PREFIX);
+            }
+
+            @Override
+            @SuppressWarnings("deprecation")
+            public boolean shouldOverrideUrlLoading(WebView view, String target) {
+                return target == null || !target.startsWith(BOOTH_PREFIX);
+            }
+        });
 
         setContentView(screen);
         hideSystemBars();
@@ -73,6 +88,13 @@ public class MainActivity extends Activity {
         super.onNewIntent(intent);
         setIntent(intent);
         recreate();
+    }
+
+    /** Keep guests inside the booth kiosk when pressing hardware/gesture Back. */
+    @Override
+    @SuppressWarnings("deprecation")
+    public void onBackPressed() {
+        // Intentionally ignored so guests cannot exit the booth screen.
     }
 
     /** Immersive and sticky: a guest must never see the status bar or the navigation bar. */

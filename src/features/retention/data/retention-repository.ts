@@ -57,37 +57,21 @@ function deleteSessionRows(database: ReturnType<typeof openDatabase>, sessionId:
 export async function deleteSessionPermanently(userDataPath: string, sessionIdValue: unknown): Promise<DeletionResult> {
   if (!isSessionId(sessionIdValue)) throw new Error('Invalid session id');
   let session: SessionRow | undefined;
-  const check = openDatabase(userDataPath);
-  try { session = readSession(check, sessionIdValue); }
-  finally { check.close(); }
-  if (!session) throw new Error('Session not found');
-  if (session.status === 'in_progress') throw new Error('Finish or discard the open session before deleting it');
+  // Commit the database removal first (checking status atomically) so a DB failure never leaves files destroyed.
+  const database = openDatabase(userDataPath);
+  try {
+    session = database.transaction(() => {
+      const current = readSession(database, sessionIdValue);
+      if (!current) throw new Error('Session not found');
+      if (current.status === 'in_progress') throw new Error('Finish or discard the open session before deleting it');
+      deleteSessionRows(database, current.id);
+      return current;
+    })();
+  } finally { database.close(); }
   const paths = getConfiguredStoragePaths(userDataPath);
   const deletedFiles = (await removeFolder(sessionFolder(paths.photosDirectory, session.eventId, session.id)))
     + (await removeFolder(sessionFolder(paths.backupDirectory, session.eventId, session.id)));
-  const database = openDatabase(userDataPath);
-  try {
-    database.transaction(() => deleteSessionRows(database, session!.id))();
-    return { deletedSessions: 1, deletedFiles };
-  } finally { database.close(); }
-}
-
-/**
- * Removes an event with every session under it. The booth always keeps one event, and an
- * event with an open session is refused for the same reason as a single session.
- */
-function loadEventDeletionPlan(userDataPath: string, eventId: string): { id: string; sessionIds: string[] } {
-  const database = openDatabase(userDataPath);
-  try {
-    const event = database.prepare('SELECT id FROM events WHERE id = ?').get(eventId) as { id: string } | undefined;
-    if (!event) throw new Error('Event not found');
-    const remaining = database.prepare('SELECT COUNT(*) AS count FROM events').get() as { count: number };
-    if (remaining.count <= 1) throw new Error('Keep at least one event on the booth');
-    const open = database.prepare("SELECT COUNT(*) AS count FROM sessions WHERE event_id = ? AND status = 'in_progress'").get(event.id) as { count: number };
-    if (open.count > 0) throw new Error('Finish or discard the open session before deleting this event');
-    const sessionIds = database.prepare('SELECT id FROM sessions WHERE event_id = ?').all(event.id) as Array<{ id: string }>;
-    return { id: event.id, sessionIds: sessionIds.map((row) => row.id) };
-  } finally { database.close(); }
+  return { deletedSessions: 1, deletedFiles };
 }
 
 /**
@@ -96,26 +80,36 @@ function loadEventDeletionPlan(userDataPath: string, eventId: string): { id: str
  */
 export async function deleteEventPermanently(userDataPath: string, eventIdValue: unknown): Promise<DeletionResult> {
   if (!isEventId(eventIdValue)) throw new Error('Invalid event id');
-  const plan = loadEventDeletionPlan(userDataPath, eventIdValue);
-  // File removal runs asynchronously outside any database lock, then all rows go in one transaction.
+  let plan!: { id: string; sessionIds: string[] };
+  // Validate and delete DB rows in a single atomic transaction before deleting files on disk.
+  const database = openDatabase(userDataPath);
+  try {
+    plan = database.transaction(() => {
+      const event = database.prepare('SELECT id FROM events WHERE id = ?').get(eventIdValue) as { id: string } | undefined;
+      if (!event) throw new Error('Event not found');
+      const remaining = database.prepare('SELECT COUNT(*) AS count FROM events').get() as { count: number };
+      if (remaining.count <= 1) throw new Error('Keep at least one event on the booth');
+      const open = database.prepare("SELECT COUNT(*) AS count FROM sessions WHERE event_id = ? AND status = 'in_progress'").get(event.id) as { count: number };
+      if (open.count > 0) throw new Error('Finish or discard the open session before deleting this event');
+      const sessionIds = (database.prepare('SELECT id FROM sessions WHERE event_id = ?').all(event.id) as Array<{ id: string }>).map((row) => row.id);
+      for (const sessionId of sessionIds) deleteSessionRows(database, sessionId);
+      database.prepare('DELETE FROM print_jobs WHERE event_id = ?').run(event.id);
+      database.prepare('DELETE FROM events WHERE id = ?').run(event.id);
+      const active = database.prepare("SELECT value FROM settings WHERE key = 'activeEventId'").get() as { value: string } | undefined;
+      if (active?.value === event.id) {
+        const next = database.prepare('SELECT id FROM events ORDER BY name COLLATE NOCASE LIMIT 1').get() as { id: string } | undefined;
+        if (next) {
+          database.prepare(`INSERT INTO settings (key, value, updated_at) VALUES ('activeEventId', ?, datetime('now'))
+            ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = datetime('now')`).run(next.id);
+        }
+      }
+      return { id: event.id, sessionIds };
+    })();
+  } finally { database.close(); }
   const paths = getConfiguredStoragePaths(userDataPath);
   const deletedFiles = (await removeFolder(eventFolder(paths.photosDirectory, plan.id)))
     + (await removeFolder(eventFolder(paths.backupDirectory, plan.id)))
     + (await removeFolder(eventAssetsFolder(userDataPath, plan.id)));
-  const database = openDatabase(userDataPath);
-  try {
-    database.transaction(() => {
-      for (const sessionId of plan.sessionIds) deleteSessionRows(database, sessionId);
-      database.prepare('DELETE FROM print_jobs WHERE event_id = ?').run(plan.id);
-      database.prepare('DELETE FROM events WHERE id = ?').run(plan.id);
-      const active = database.prepare("SELECT value FROM settings WHERE key = 'activeEventId'").get() as { value: string } | undefined;
-      if (active?.value !== plan.id) return;
-      const next = database.prepare('SELECT id FROM events ORDER BY name COLLATE NOCASE LIMIT 1').get() as { id: string } | undefined;
-      if (!next) return;
-      database.prepare(`INSERT INTO settings (key, value, updated_at) VALUES ('activeEventId', ?, datetime('now'))
-        ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = datetime('now')`).run(next.id);
-    })();
-  } finally { database.close(); }
   return { deletedSessions: plan.sessionIds.length, deletedFiles };
 }
 

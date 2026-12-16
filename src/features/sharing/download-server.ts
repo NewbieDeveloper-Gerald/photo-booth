@@ -80,9 +80,12 @@ function findSession(databasePath: string, photosRoot: string, token: string): S
       const filePath = resolveInside(photosRoot, output.filePath);
       if (filePath && fs.existsSync(filePath)) files.push({ id: output.id, name: 'Finished layout.jpg', filePath, kind: 'layout' });
     }
+    const seenKinds = new Set<'gif' | 'boomerang'>();
     for (const animation of animations) {
+      if (seenKinds.has(animation.kind)) continue;
       const filePath = resolveInside(photosRoot, animation.filePath);
       if (!filePath || !fs.existsSync(filePath)) continue;
+      seenKinds.add(animation.kind);
       files.push({ id: animation.id, name: animation.kind === 'gif' ? 'Animated loop.gif' : 'Boomerang.gif', filePath, kind: animation.kind });
     }
     return { eventName: session.eventName, logoPath: session.logoPath, primaryColor: session.primaryColor, accentColor: session.accentColor, welcomeText: session.welcomeText, thankYouText: session.thankYouText, files, id: session.id };
@@ -112,7 +115,9 @@ export function createDownloadServer(userDataPath: string, photosRoot: string, o
   const server = http.createServer((request, response) => {
     noIndex(response);
     if (request.method !== 'GET' && request.method !== 'HEAD' && request.method !== 'POST') { response.writeHead(405).end(); return; }
-    const url = new URL(request.url ?? '/', 'http://localhost');
+    let url: URL;
+    try { url = new URL(request.url ?? '/', 'http://localhost'); }
+    catch { response.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' }).end('Bad request'); return; }
     // The operator dashboard (F24) shares this port, so it is reachable over the same tunnel
     // the guest links use. It is handled before any token route and asks for the admin PIN.
     if (url.pathname === '/admin' || url.pathname.startsWith('/admin/')) {
@@ -146,10 +151,14 @@ export function createDownloadServer(userDataPath: string, photosRoot: string, o
       const eventAssetsRoot = path.resolve(path.dirname(databasePath), 'event-assets');
       const resolved = logoPath ? resolveInside(eventAssetsRoot, logoPath) : null;
       if (!resolved || !fs.existsSync(resolved)) { response.writeHead(404).end(); return; }
+      let size: number;
+      try { size = fs.statSync(resolved).size; } catch { response.writeHead(404).end(); return; }
       const type = path.extname(resolved).toLowerCase() === '.png' ? 'image/png' : 'image/jpeg';
-      response.writeHead(200, { 'Content-Type': type, 'Content-Length': fs.statSync(resolved).size, 'Content-Disposition': 'inline' });
+      response.writeHead(200, { 'Content-Type': type, 'Content-Length': size, 'Content-Disposition': 'inline' });
       if (request.method === 'HEAD') { response.end(); return; }
-      fs.createReadStream(resolved).pipe(response); return;
+      const stream = fs.createReadStream(resolved);
+      stream.on('error', () => response.destroy());
+      stream.pipe(response); return;
     }
     const listing = /^\/api\/v1\/session\/([A-Za-z0-9_-]{22})$/.exec(url.pathname);
     if (listing) {
@@ -167,10 +176,11 @@ export function createDownloadServer(userDataPath: string, photosRoot: string, o
     if (all) {
       const session = findSession(databasePath, photosRoot, all[1]!);
       if (!session) { response.writeHead(404).end(); return; }
+      response.writeHead(200, { 'Content-Type': 'application/zip', 'Content-Disposition': 'attachment; filename="photobooth-photos.zip"' });
+      if (request.method === 'HEAD') { response.end(); return; }
       const zip = new ZipFile();
       zip.on('error', () => response.destroy());
-      if (request.method === 'GET') recordDownloadEvent(databasePath, session.id, 'zip');
-      response.writeHead(200, { 'Content-Type': 'application/zip', 'Content-Disposition': 'attachment; filename="photobooth-photos.zip"' });
+      recordDownloadEvent(databasePath, session.id, 'zip');
       zip.outputStream.pipe(response);
       for (const file of session.files) zip.addFile(file.filePath, file.name, { compress: false });
       zip.end();
@@ -186,8 +196,10 @@ export function createDownloadServer(userDataPath: string, photosRoot: string, o
       // (the same route without the flag) keeps the attachment header.
       const isInline = url.searchParams.get('inline') === '1';
       const disposition = isInline ? 'inline' : `attachment; filename="${file.name}"`;
+      let size: number;
+      try { size = fs.statSync(file.filePath).size; } catch { response.writeHead(404).end(); return; }
       if (request.method === 'GET' && !isInline) recordDownloadEvent(databasePath, session.id, file.kind);
-      response.writeHead(200, { 'Content-Type': isGif ? 'image/gif' : 'image/jpeg', 'Content-Disposition': disposition, 'Content-Length': fs.statSync(file.filePath).size });
+      response.writeHead(200, { 'Content-Type': isGif ? 'image/gif' : 'image/jpeg', 'Content-Disposition': disposition, 'Content-Length': size });
       if (request.method === 'HEAD') { response.end(); return; }
       const stream = fs.createReadStream(file.filePath);
       stream.on('error', () => response.destroy());

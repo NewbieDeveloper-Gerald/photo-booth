@@ -60,9 +60,9 @@ export function createUsbLinkService({ run, getToken, port = USB_SCREEN_PORT }: 
     }
   };
 
-  const readForwarded = async (): Promise<boolean> => {
+  const readForwarded = async (serial: string): Promise<boolean> => {
     try {
-      const result = await run(reverseListArgs(), { timeoutMs: ADB_LIST_TIMEOUT_MS });
+      const result = await run(['-s', serial, ...reverseListArgs()], { timeoutMs: ADB_LIST_TIMEOUT_MS });
       return result.code === 0 && parseReverseList(result.stdout).includes(port);
     } catch { return false; }
   };
@@ -72,7 +72,7 @@ export function createUsbLinkService({ run, getToken, port = USB_SCREEN_PORT }: 
     const { toolsAvailable, devices, reason } = await readDevices();
     if (!toolsAvailable) return base({ toolsAvailable: false, devices, reason });
     const device = pickUsbDevice(devices);
-    const forward = device ? await readForwarded() : false;
+    const forward = device ? await readForwarded(device.serial) : false;
     const url = token ? usbGuestUrl(port, token) : null;
     return base({
       devices,
@@ -94,11 +94,11 @@ export function createUsbLinkService({ run, getToken, port = USB_SCREEN_PORT }: 
       return base({ ...current, reason: 'Create the tablet link first: the screen needs its token.' });
     }
     try {
-      const mapped = await run(reverseArgs(port), { timeoutMs: ADB_SETUP_TIMEOUT_MS });
+      // -s pins every command to the cable device, so multiple phones or emulators never collide.
+      const mapped = await run(['-s', current.device, ...reverseArgs(port)], { timeoutMs: ADB_SETUP_TIMEOUT_MS });
       if (mapped.code !== 0) {
         return base({ ...current, reason: mapped.stderr.trim() || 'The Android tools refused to map the port.' });
       }
-      // -s pins every later command to the cable device, so two phones cannot be confused.
       if (openOnDevice) {
         const url = usbGuestUrl(port, token);
         const opened = await run(['-s', current.device, ...launchArgs(url)], { timeoutMs: ADB_SETUP_TIMEOUT_MS });
@@ -119,7 +119,7 @@ export function createUsbLinkService({ run, getToken, port = USB_SCREEN_PORT }: 
   const disconnect = async (): Promise<UsbLinkStatus> => {
     const current = await status();
     if (current.device) {
-      try { await run(removeReverseArgs(port), { timeoutMs: ADB_SETUP_TIMEOUT_MS }); } catch { /* the cable may already be gone */ }
+      try { await run(['-s', current.device, ...removeReverseArgs(port)], { timeoutMs: ADB_SETUP_TIMEOUT_MS }); } catch { /* the cable may already be gone */ }
     }
     return await status();
   };

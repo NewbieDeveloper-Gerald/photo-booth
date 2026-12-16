@@ -130,7 +130,9 @@ export function duplicateEvent(userDataPath: string, eventId: unknown): EventSet
   } finally { database.close(); }
   if (!source) throw new Error('Event not found');
   // A duplicate is a fresh event: it must not share the original's gallery link or password.
-  const duplicateInput: Record<string, unknown> = { ...source, id: undefined, name: `${source.name} Copy` };
+  const copySuffix = ' Copy';
+  const duplicateName = `${source.name.slice(0, Math.max(1, 80 - copySuffix.length)).trimEnd()}${copySuffix}`;
+  const duplicateInput: Record<string, unknown> = { ...source, id: undefined, name: duplicateName };
   delete duplicateInput.galleryToken;
   delete duplicateInput.galleryPasswordSet;
   const copy = saveEventSettings(userDataPath, duplicateInput);

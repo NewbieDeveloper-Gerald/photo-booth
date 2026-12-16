@@ -116,9 +116,14 @@ public sealed class SimulatedCameraProvider : ICameraProvider
                 }
 
                 var remaining = interval - (DateTime.UtcNow - started);
-                if (remaining > TimeSpan.Zero) await Task.Delay(remaining, token.Token).ConfigureAwait(false);
+                if (remaining > TimeSpan.Zero)
+                {
+                    try { await Task.Delay(remaining, token.Token).ConfigureAwait(false); }
+                    catch (OperationCanceledException) { break; }
+                }
             }
-        }, token.Token);
+            token.Dispose();
+        }, CancellationToken.None);
     }
 
     public void StopLiveView()
@@ -126,7 +131,6 @@ public sealed class SimulatedCameraProvider : ICameraProvider
         var token = liveView;
         liveView = null;
         token?.Cancel();
-        token?.Dispose();
     }
 
     public void Focus(int index)

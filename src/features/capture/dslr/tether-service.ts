@@ -50,6 +50,8 @@ export function createTetherService(options: TetherServiceOptions): TetherServic
   } = options;
   let timer: unknown = null;
   let streaming = false;
+  let pausedForCapture = false;
+  let inFlightPreview: Promise<void> | null = null;
   let failures = 0;
 
   const status = async (): Promise<TetherStatus> => {
@@ -82,23 +84,31 @@ export function createTetherService(options: TetherServiceOptions): TetherServic
   };
 
   const tick = async (): Promise<void> => {
-    if (!streaming) return;
-    try {
-      const result = await run(capturePreviewArgs(), { timeoutMs: PREVIEW_TIMEOUT_MS });
-      const failure = isMissingHelper(null, result.stderr ?? '', result.code);
-      if (failure.failed) throw new Error(failure.reason);
-      onFrame(extractJpeg(result.stdout));
-      failures = 0;
-    } catch (error) {
-      failures += 1;
-      if (failures >= MAX_CONSECUTIVE_FRAME_FAILURES) {
-        const reason = error instanceof Error && error.message.startsWith('The ') ? error.message : describeHelperFailure((error as { cause?: unknown })?.cause ?? error);
-        stop();
-        onError?.(`Live view stopped: ${reason}`);
-        return;
+    if (!streaming || pausedForCapture) return;
+    const step = (async () => {
+      try {
+        const result = await run(capturePreviewArgs(), { timeoutMs: PREVIEW_TIMEOUT_MS });
+        if (!streaming || pausedForCapture) return;
+        const failure = isMissingHelper(null, result.stderr ?? '', result.code);
+        if (failure.failed) throw new Error(failure.reason);
+        onFrame(extractJpeg(result.stdout));
+        failures = 0;
+      } catch (error) {
+        if (!streaming || pausedForCapture) return;
+        failures += 1;
+        if (failures >= MAX_CONSECUTIVE_FRAME_FAILURES) {
+          const isOperatorMessage = error instanceof Error && error.message.length > 0 && !(typeof (error as { code?: unknown }).code === 'string');
+          const reason = isOperatorMessage ? error.message : describeHelperFailure((error as { cause?: unknown })?.cause ?? error);
+          stop();
+          onError?.(`Live view stopped: ${reason}`);
+          return;
+        }
       }
-    }
-    if (streaming) scheduleFrame();
+    })();
+    inFlightPreview = step;
+    await step;
+    if (inFlightPreview === step) inFlightPreview = null;
+    if (streaming && !pausedForCapture) scheduleFrame();
   };
 
   const start = async (): Promise<void> => {
@@ -111,10 +121,19 @@ export function createTetherService(options: TetherServiceOptions): TetherServic
   };
 
   const capture = async (): Promise<Uint8Array> => {
-    const result = await run(captureStillArgs(), { timeoutMs: CAPTURE_TIMEOUT_MS });
-    const failure = isMissingHelper(null, result.stderr ?? '', result.code);
-    if (failure.failed) throw new Error(failure.reason);
-    return extractJpeg(result.stdout);
+    // Pause the live-view loop and wait for any active preview run so gphoto2 never fights itself for USB.
+    pausedForCapture = true;
+    if (timer !== null) { clearTimer(timer); timer = null; }
+    if (inFlightPreview) await inFlightPreview.catch(() => undefined);
+    try {
+      const result = await run(captureStillArgs(), { timeoutMs: CAPTURE_TIMEOUT_MS });
+      const failure = isMissingHelper(null, result.stderr ?? '', result.code);
+      if (failure.failed) throw new Error(failure.reason);
+      return extractJpeg(result.stdout);
+    } finally {
+      pausedForCapture = false;
+      if (streaming && timer === null) scheduleFrame();
+    }
   };
 
   return { status, start, stop, isStreaming: () => streaming, capture };

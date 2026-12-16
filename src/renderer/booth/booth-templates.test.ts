@@ -24,7 +24,7 @@ describe('templates for the booth screen', () => {
   it('draws photo boxes as percentages, in shot order from the top', () => {
     const booth = templateToBooth(document(), 'Solid Café');
     expect(booth.boxes).toHaveLength(3);
-    expect(booth.boxes[0]).toEqual({ x: (40 / 600) * 100, y: (100 / 1800) * 100, width: (520 / 600) * 100, height: (500 / 1800) * 100 });
+    expect(booth.boxes[0]).toEqual({ x: (40 / 600) * 100, y: (100 / 1800) * 100, width: (520 / 600) * 100, height: (500 / 1800) * 100, slotNumber: 1 });
     expect(booth.boxes[1]!.y).toBeGreaterThan(booth.boxes[0]!.y);
     expect(booth.pageAspect).toBeCloseTo(600 / 1800, 4);
   });

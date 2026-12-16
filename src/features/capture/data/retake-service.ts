@@ -41,10 +41,15 @@ export async function commitRetake(userDataPath: string, sessionId: unknown, slo
     versionNumber = meta.versions;
   } finally { pendingRow.close(); }
   const folder = ensureInside(paths.photosDirectory, path.join(paths.photosDirectory, row.event_id, sessionId));
-  const currentVersion = row.previous_id ? `slot-${String(slotNo).padStart(2, '0')}-retake-${String(versionNumber - 1).padStart(2, '0')}` : `slot-${String(slotNo).padStart(2, '0')}-original`;
-  const nextVersion = `slot-${String(slotNo).padStart(2, '0')}-retake-${String(versionNumber).padStart(2, '0')}`;
-  const keptOriginal = path.join(folder, `${currentVersion}.jpg`);
-  const keptDownload = oldDownload ? path.join(folder, `${currentVersion}-download.jpg`) : null;
+  const paddedSlot = String(slotNo).padStart(2, '0');
+  // Preserve already-versioned filenames (e.g. after reverting a prior retake) so we never collide with slot-NN-original.jpg.
+  const hasCanonicalName = new RegExp(`^slot-${paddedSlot}-(?:original|retake-\\d{2})\\.jpg$`).test(path.basename(oldOriginal));
+  const currentVersion = row.previous_id ? `slot-${paddedSlot}-retake-${String(versionNumber - 1).padStart(2, '0')}` : `slot-${paddedSlot}-original`;
+  const keptOriginal = hasCanonicalName ? oldOriginal : path.join(folder, `${currentVersion}.jpg`);
+  const keptDownload = oldDownload ? (hasCanonicalName ? oldDownload : path.join(folder, `${currentVersion}-download.jpg`)) : null;
+  let nextIndex = Math.max(1, versionNumber);
+  while (fs.existsSync(path.join(folder, `slot-${paddedSlot}-retake-${String(nextIndex).padStart(2, '0')}.jpg`))) nextIndex += 1;
+  const nextVersion = `slot-${paddedSlot}-retake-${String(nextIndex).padStart(2, '0')}`;
   const pendingDatabase = openDatabase(userDataPath);
   let pendingOriginal: string;
   let pendingDownload: string | null;

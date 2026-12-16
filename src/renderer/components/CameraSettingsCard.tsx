@@ -33,7 +33,8 @@ export function CameraSettingsCard({ camera, deviceId, simulatedEnabled, busy, o
     let cancelled = false;
     if (!camera) { setStatus(null); return; }
     void camera.status().then((next) => { if (!cancelled) setStatus(next); }).catch(() => undefined);
-    return () => { cancelled = true; };
+    const unsubscribe = window.photobooth?.onCameraHostStatus?.((next) => { if (!cancelled) setStatus(next); });
+    return () => { cancelled = true; unsubscribe?.(); };
   }, [camera]);
 
   useEffect(() => {

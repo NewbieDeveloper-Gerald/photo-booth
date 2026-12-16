@@ -4,7 +4,8 @@ import { GIF_MAX_EDGE_PX, colorTable, encodeGif, paletteIndex, type GifFrame } f
 /** A tiny GIF reader, so the encoder is checked against a decoder rather than against itself. */
 type Decoded = { width: number; height: number; loop: number; delayCs: number; palette: Uint8Array; frames: Uint8Array[] };
 
-function decodeGif(buffer: Buffer): Decoded {
+function decodeGif(bytes: Uint8Array): Decoded {
+  const buffer = Buffer.from(bytes);
   if (buffer.subarray(0, 6).toString('latin1') !== 'GIF89a') throw new Error('not a GIF89a');
   const width = buffer.readUInt16LE(6);
   const height = buffer.readUInt16LE(8);
@@ -169,6 +170,24 @@ describe('the GIF encoder (F23)', () => {
     expect(gif.frames[0]).toHaveLength(120 * 120);
     const expected = paletteIndex(frame.rgba[0]!, frame.rgba[1]!, frame.rgba[2]!);
     expect(gif.frames[0]![0]).toBe(expected);
+  });
+
+  it('preserves pure white and pure black without requiring Node Buffer', () => {
+    const whiteIdx = paletteIndex(255, 255, 255);
+    const blackIdx = paletteIndex(0, 0, 0);
+    const table = colorTable();
+    expect([table[whiteIdx * 3], table[whiteIdx * 3 + 1], table[whiteIdx * 3 + 2]]).toEqual([255, 255, 255]);
+    expect([table[blackIdx * 3], table[blackIdx * 3 + 1], table[blackIdx * 3 + 2]]).toEqual([0, 0, 0]);
+    const savedBuffer = globalThis.Buffer;
+    try {
+      // Simulate sandboxed browser renderer where Node Buffer does not exist.
+      (globalThis as { Buffer?: unknown }).Buffer = undefined;
+      const bytes = encodeGif([solid(2, 2, 255, 255, 255)], { width: 2, height: 2, delayCs: 20 });
+      expect(bytes).toBeInstanceOf(Uint8Array);
+      expect(bytes[0]).toBe(0x47);
+    } finally {
+      globalThis.Buffer = savedBuffer;
+    }
   });
 
   it('maps transparency to index 0 and refuses impossible input', () => {

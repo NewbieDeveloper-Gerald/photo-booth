@@ -119,10 +119,15 @@ export function startCameraService(getWindow: () => BrowserWindow | null): Camer
     },
 
     async download(deviceId): Promise<Uint8Array> {
-      const reply = await supervisor.call<{ path: string }>('download', { index: indexOf(deviceId) });
-      const file = reply.path;
-      // Only a path inside the temp folder is read: the host is ours, but the renderer is not.
-      const resolved = resolveInside(path.resolve(os.tmpdir()), file);
+      const reply = await supervisor.call<{ path?: unknown }>('download', { index: indexOf(deviceId) });
+      if (typeof reply?.path !== 'string' || reply.path.trim().length === 0) {
+        throw new Error('The camera host did not return a photo file.');
+      }
+      // Resolve realpaths so Windows 8.3 short paths (e.g. ADMINI~1) match .NET's long temp path.
+      const canonical = (target: string): string => {
+        try { return fs.realpathSync.native(target); } catch { return path.resolve(target); }
+      };
+      const resolved = resolveInside(canonical(os.tmpdir()), canonical(reply.path));
       if (resolved) {
         const bytes = new Uint8Array(await fs.promises.readFile(resolved));
         await fs.promises.unlink(resolved).catch(() => undefined);

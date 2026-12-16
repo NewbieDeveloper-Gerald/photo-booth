@@ -60,13 +60,23 @@ export async function sendSessionLink(options: SendSessionLinkOptions): Promise<
     throw new Error('Too many sends for this session. Wait a few minutes, or scan the QR code instead.');
   }
 
-  const link = session.token && session.tokenExpiresAt && new Date(session.tokenExpiresAt).getTime() > moment
-    ? `${baseUrl.replace(/\/+$/, '')}/d/${session.token}`
-    : (() => {
-      const created = createSessionShareLink(userDataPath, sessionId, baseUrl);
-      return created.url;
-    })();
-  const expiresAt = session.tokenExpiresAt ?? new Date(moment + session.expiryDays * 24 * 60 * 60 * 1000).toISOString();
+  const trimmedBase = baseUrl.trim().replace(/\/+$/, '');
+  const validReuse = session.token && session.tokenExpiresAt && new Date(session.tokenExpiresAt).getTime() > moment;
+  let link: string;
+  let expiresAt: string;
+  if (validReuse) {
+    let parsedBase: URL;
+    try { parsedBase = new URL(trimmedBase); } catch { throw new Error('Enter a valid HTTPS site URL.'); }
+    if (parsedBase.protocol !== 'https:' && parsedBase.hostname !== 'localhost' && parsedBase.hostname !== '127.0.0.1') {
+      throw new Error('Public download URL must use https://');
+    }
+    link = `${trimmedBase}/d/${session.token}`;
+    expiresAt = session.tokenExpiresAt!;
+  } else {
+    const created = createSessionShareLink(userDataPath, sessionId, baseUrl);
+    link = created.url;
+    expiresAt = created.expiresAt;
+  }
 
   // The address lives only in this call: it is handed to the sender and then forgotten.
   const result = await sender.send({

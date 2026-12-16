@@ -9,9 +9,17 @@
       "detail": "Dependencies, including the better-sqlite3 rebuild for Electron. Run this first."
     },
     {
+      "label": "build:main",
+      "type": "shell",
+      "command": "npm run build:main",
+      "problemMatcher": ["$tsc"],
+      "detail": "Compiles the Electron main and preload scripts into dist-electron/."
+    },
+    {
       "label": "vite",
       "type": "shell",
       "command": "npm run dev:web",
+      "dependsOn": ["build:main"],
       "isBackground": true,
       "problemMatcher": {
         "owner": "vite",

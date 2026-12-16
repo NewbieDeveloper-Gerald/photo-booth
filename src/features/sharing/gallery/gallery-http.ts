@@ -73,10 +73,14 @@ function serveEventLogo(context: GalleryContext, event: GalleryEvent): void {
   const eventAssetsRoot = path.resolve(userDataPath, 'event-assets');
   const resolved = event.logoPath ? resolveInside(eventAssetsRoot, event.logoPath) : null;
   if (!resolved || !fs.existsSync(resolved)) { response.writeHead(404).end(); return; }
+  let size: number;
+  try { size = fs.statSync(resolved).size; } catch { response.writeHead(404).end(); return; }
   const type = path.extname(resolved).toLowerCase() === '.png' ? 'image/png' : 'image/jpeg';
-  response.writeHead(200, { 'Content-Type': type, 'Content-Length': fs.statSync(resolved).size, 'Content-Disposition': 'inline' });
+  response.writeHead(200, { 'Content-Type': type, 'Content-Length': size, 'Content-Disposition': 'inline' });
   if (request.method === 'HEAD') { response.end(); return; }
-  fs.createReadStream(resolved).pipe(response);
+  const stream = fs.createReadStream(resolved);
+  stream.on('error', () => response.destroy());
+  stream.pipe(response);
 }
 
 /**
@@ -90,8 +94,9 @@ export async function handleGalleryRequest(context: GalleryContext): Promise<boo
 
   const pageMatch = GALLERY_PATH.exec(pathname);
   if (pageMatch) {
+    if (request.method !== 'GET' && request.method !== 'HEAD') { response.writeHead(405).end(); return true; }
     const event = findGalleryEvent(userDataPath, pageMatch[1]!);
-    if (!event) { response.writeHead(404, HTML_HEADERS).end(renderUnavailablePage({ reason: 'invalid' })); return true; }
+    if (!event) { response.writeHead(404, HTML_HEADERS).end(request.method === 'HEAD' ? undefined : renderUnavailablePage({ reason: 'invalid' })); return true; }
     if (pageMatch[2]) { serveEventLogo(context, event); return true; }
     const html = renderGalleryPage({ token: pageMatch[1]!, eventName: event.name, logoPath: event.logoPath, primaryColor: event.primaryColor, accentColor: event.accentColor, passwordProtected: event.passwordHash !== null });
     response.writeHead(200, HTML_HEADERS).end(request.method === 'HEAD' ? undefined : html);
@@ -120,24 +125,28 @@ export async function handleGalleryRequest(context: GalleryContext): Promise<boo
 
   const listingMatch = GALLERY_API_PATH.exec(pathname);
   if (listingMatch) {
+    if (request.method !== 'GET' && request.method !== 'HEAD') { response.writeHead(405).end(); return true; }
     const event = findGalleryEvent(userDataPath, listingMatch[1]!);
-    if (!event) { response.writeHead(404, JSON_HEADERS).end('{"error":"not_found"}'); return true; }
-    if (event.passwordHash !== null && !grantIsValid(grants, listingMatch[1]!, request, url)) { response.writeHead(401, JSON_HEADERS).end('{"error":"password_required"}'); return true; }
-    response.writeHead(200, JSON_HEADERS).end(galleryPayload(userDataPath, event));
+    if (!event) { response.writeHead(404, JSON_HEADERS).end(request.method === 'HEAD' ? undefined : '{"error":"not_found"}'); return true; }
+    if (event.passwordHash !== null && !grantIsValid(grants, listingMatch[1]!, request, url)) { response.writeHead(401, JSON_HEADERS).end(request.method === 'HEAD' ? undefined : '{"error":"password_required"}'); return true; }
+    response.writeHead(200, JSON_HEADERS).end(request.method === 'HEAD' ? undefined : galleryPayload(userDataPath, event));
     return true;
   }
 
   const photoMatch = GALLERY_PHOTO_PATH.exec(pathname);
   if (photoMatch) {
+    if (request.method !== 'GET' && request.method !== 'HEAD') { response.writeHead(405).end(); return true; }
     const event = findGalleryEvent(userDataPath, photoMatch[1]!);
     if (!event) { response.writeHead(404).end(); return true; }
-    if (event.passwordHash !== null && !grantIsValid(grants, photoMatch[1]!, request, url)) { response.writeHead(401, JSON_HEADERS).end('{"error":"password_required"}'); return true; }
+    if (event.passwordHash !== null && !grantIsValid(grants, photoMatch[1]!, request, url)) { response.writeHead(401, JSON_HEADERS).end(request.method === 'HEAD' ? undefined : '{"error":"password_required"}'); return true; }
     const stored = galleryPhotoPaths(userDataPath, event.id, photoMatch[2]!);
     const filePath = [stored?.downloadPath, stored?.originalPath]
       .map((candidate) => (candidate ? resolveInside(photosRoot, candidate) : null))
       .find((candidate) => candidate !== null && fs.existsSync(candidate)) ?? null;
     if (!filePath) { response.writeHead(404).end(); return true; }
-    response.writeHead(200, { 'Content-Type': 'image/jpeg', 'Content-Length': fs.statSync(filePath).size, 'Cache-Control': 'private, max-age=300' });
+    let size: number;
+    try { size = fs.statSync(filePath).size; } catch { response.writeHead(404).end(); return true; }
+    response.writeHead(200, { 'Content-Type': 'image/jpeg', 'Content-Length': size, 'Cache-Control': 'private, max-age=300' });
     if (request.method === 'HEAD') { response.end(); return true; }
     const stream = fs.createReadStream(filePath);
     stream.on('error', () => response.destroy());

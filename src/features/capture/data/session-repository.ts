@@ -104,18 +104,23 @@ async function copySessionOriginalsToBackup(userDataPath: string, sessionId: str
   try {
     const rows = database.prepare(`SELECT s.event_id, p.original_path FROM sessions s
       JOIN slots sl ON sl.session_id = s.id JOIN photos p ON p.slot_id = sl.id WHERE s.id = ?`).all(sessionId) as Array<{ event_id: string; original_path: string }>;
-    const backupFolder = ensureInside(paths.backupDirectory, path.join(paths.backupDirectory, rows[0]?.event_id ?? 'unknown-event', sessionId));
-    await fs.promises.mkdir(backupFolder, { recursive: true });
-    for (const row of rows) {
-      const source = storedPhotoPath(paths, row.original_path);
-      const destination = ensureInside(paths.backupDirectory, path.join(backupFolder, path.basename(source)));
-      if (source !== destination && !fs.existsSync(destination)) {
-        const temporaryPath = `${destination}.${randomUUID()}.tmp`;
-        await fs.promises.copyFile(source, temporaryPath);
-        await fs.promises.rename(temporaryPath, destination);
+    if (rows.length > 0) {
+      const backupFolder = ensureInside(paths.backupDirectory, path.join(paths.backupDirectory, rows[0]!.event_id, sessionId));
+      await fs.promises.mkdir(backupFolder, { recursive: true });
+      for (const row of rows) {
+        const source = storedPhotoPath(paths, row.original_path);
+        const destination = ensureInside(paths.backupDirectory, path.join(backupFolder, path.basename(source)));
+        if (source !== destination && !fs.existsSync(destination)) {
+          const temporaryPath = `${destination}.${randomUUID()}.tmp`;
+          await fs.promises.copyFile(source, temporaryPath);
+          await fs.promises.rename(temporaryPath, destination);
+        }
       }
     }
-    database.prepare("UPDATE sessions SET status = ?, updated_at = datetime('now') WHERE id = ? AND status IN ('in_progress', 'completed')").run(newStatus, sessionId);
+    database.transaction(() => {
+      database.prepare("UPDATE photos SET photo_state = 'archived' WHERE photo_state = 'pending' AND slot_id IN (SELECT id FROM slots WHERE session_id = ?)").run(sessionId);
+      database.prepare("UPDATE sessions SET status = ?, updated_at = datetime('now') WHERE id = ? AND status IN ('in_progress', 'completed')").run(newStatus, sessionId);
+    })();
   } finally {
     database.close();
   }

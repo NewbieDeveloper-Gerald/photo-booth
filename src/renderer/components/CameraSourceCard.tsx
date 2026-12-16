@@ -1,5 +1,5 @@
 import React from 'react';
-import { TETHER_MODEL, isTetherDeviceId, type TetherStatus } from '../../features/capture';
+import { TETHER_MODEL, isEdsdkDeviceId, isSimulatedDeviceId, isTetherDeviceId, type TetherStatus } from '../../features/capture';
 
 type CameraSourceCardProps = {
   status: TetherStatus | null;
@@ -16,12 +16,21 @@ type CameraSourceCardProps = {
  */
 export function CameraSourceCard({ status, selectedCameraId, busy = false, onRefresh, onUseWebcam }: CameraSourceCardProps): React.JSX.Element {
   const shootingTether = isTetherDeviceId(selectedCameraId);
+  const shootingEdsdk = isEdsdkDeviceId(selectedCameraId);
+  const shootingSimulated = isSimulatedDeviceId(selectedCameraId);
   const available = Boolean(status?.available);
+  const sourceLabel = shootingTether
+    ? `${status?.model || TETHER_MODEL.label} · tethered`
+    : shootingEdsdk
+      ? 'Canon DSLR · EDSDK'
+      : shootingSimulated
+        ? 'Test camera'
+        : 'Webcam';
   return (
     <section className="recovery-card camera-source-card" aria-label="Camera source">
       <div>
         <p className="eyebrow">CAMERA SOURCE</p>
-        <strong>{shootingTether ? `${status?.model || TETHER_MODEL.label} · tethered` : 'Webcam'}</strong>
+        <strong>{sourceLabel}</strong>
         <span>
           {available
             ? `${status!.model} is on the USB port. Photos are taken at the camera's own resolution; live view is a preview only.`
@@ -32,9 +41,9 @@ export function CameraSourceCard({ status, selectedCameraId, busy = false, onRef
       </div>
       <div className="remote-actions">
         <button type="button" className="secondary-button" onClick={onRefresh} disabled={busy}>Check camera</button>
-        {shootingTether
+        {shootingTether || shootingEdsdk
           ? <button type="button" className="secondary-button" onClick={onUseWebcam} disabled={busy}>Use webcam instead</button>
-          : <span className="queue-note">{available ? 'Choose the tether camera in the camera list.' : 'Using a webcam.'}</span>}
+          : <span className="queue-note">{available ? 'Choose the tether camera in the camera list.' : shootingSimulated ? 'Using the test camera.' : 'Using a webcam.'}</span>}
       </div>
     </section>
   );

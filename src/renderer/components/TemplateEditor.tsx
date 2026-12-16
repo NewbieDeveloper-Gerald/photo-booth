@@ -38,6 +38,7 @@ export function TemplateEditor({ bridge, logoDataUrl, onClose, onTemplatesChange
   const [activeId, setActiveId] = useState<string | null>(null);
   const [document, setDocument] = useState<TemplateDocument | null>(null);
   const [images, setImages] = useState<Map<string, ImageBitmap>>(new Map());
+  const [logoBitmap, setLogoBitmap] = useState<ImageBitmap | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [newPage, setNewPage] = useState<PagePresetId>(DEFAULT_PAGE);
@@ -90,6 +91,20 @@ export function TemplateEditor({ bridge, logoDataUrl, onClose, onTemplatesChange
       .catch((thrown: unknown) => setError(toErrorMessage(thrown, 'A layout picture could not be loaded.')));
     // Artwork is cached per editor session; only fetch what this layout needs.
   }, [bridge, editor.document, images]);
+
+  useEffect(() => {
+    if (!logoDataUrl || typeof createImageBitmap !== 'function') { setLogoBitmap(null); return undefined; }
+    let cancelled = false;
+    let decoded: ImageBitmap | null = null;
+    void fetch(logoDataUrl).then((res) => res.blob()).then((blob) => createImageBitmap(blob))
+      .then((bitmap) => {
+        if (cancelled) { bitmap.close?.(); return; }
+        decoded = bitmap;
+        setLogoBitmap(bitmap);
+      })
+      .catch(() => { if (!cancelled) setLogoBitmap(null); });
+    return () => { cancelled = true; decoded?.close?.(); };
+  }, [logoDataUrl]);
 
   const run = (operation: (current: TemplateDocument) => TemplateDocument): void => {
     try {
@@ -153,7 +168,9 @@ export function TemplateEditor({ bridge, logoDataUrl, onClose, onTemplatesChange
 
   const handleRename = async (): Promise<void> => {
     if (!activeId) return;
+    if (nameDraft.trim() === editor.document.name) return;
     try {
+      await editor.flush();
       const renamed = renameTemplate(editor.document, nameDraft);
       const listing = await bridge.renameTemplate(activeId, renamed.name);
       setTemplates(listing);
@@ -161,6 +178,16 @@ export function TemplateEditor({ bridge, logoDataUrl, onClose, onTemplatesChange
       editor.reset(renamed);
       setDocument(renamed);
     } catch (thrown) { setError(toErrorMessage(thrown, 'Could not rename that layout.')); }
+  };
+
+  const handleClose = async (): Promise<void> => {
+    await editor.flush();
+    onClose();
+  };
+
+  const handleSwitchLayout = async (nextId: string): Promise<void> => {
+    await editor.flush();
+    setActiveId(nextId);
   };
 
   const handleAddPicture = async (): Promise<void> => {
@@ -186,7 +213,7 @@ export function TemplateEditor({ bridge, logoDataUrl, onClose, onTemplatesChange
           <div className="template-editor-header-actions">
             <button type="button" onClick={() => editor.undoEdit()} disabled={!editor.canUndoEdit}>Undo</button>
             <button type="button" onClick={() => editor.redoEdit()} disabled={!editor.canRedoEdit}>Redo</button>
-            <button type="button" className="secondary-button" onClick={onClose}>Close</button>
+            <button type="button" className="secondary-button" onClick={() => void handleClose()}>Close</button>
           </div>
         </header>
 
@@ -196,7 +223,7 @@ export function TemplateEditor({ bridge, logoDataUrl, onClose, onTemplatesChange
         <div className="template-editor-body">
           <aside className="template-editor-list" aria-label="Layouts">
             <label>Layout
-              <select aria-label="Layout to edit" value={activeId ?? ''} onChange={(event) => setActiveId(event.target.value)}>
+              <select aria-label="Layout to edit" value={activeId ?? ''} onChange={(event) => void handleSwitchLayout(event.target.value)}>
                 {templates.map((template) => (
                   <option key={template.id} value={template.id}>{template.name}{template.builtIn ? ' · built-in' : ''}</option>
                 ))}
@@ -232,6 +259,7 @@ export function TemplateEditor({ bridge, logoDataUrl, onClose, onTemplatesChange
               onSelect={editor.select}
               onCommit={editor.commit}
               images={images}
+              logo={logoBitmap}
             />
             <p className="editor-hint">Click an element to select it, drag to move, drag the blue square to resize. Snaps to a 10 px grid, the page centre and the edges.</p>
           </div>
@@ -277,10 +305,11 @@ export function TemplateEditor({ bridge, logoDataUrl, onClose, onTemplatesChange
                   <button type="button" onClick={() => run((current) => moveElementLayer(current, selected.id, 'back'))}>To back</button>
                 </div>
                 <div className="editor-row">
-                  {selected.kind === 'photo' && (
-                    <button type="button" className="secondary-button" onClick={() => { run((current) => removePhotoElement(current, selected.slotNumber)); editor.select(null); }}>Remove photo slot</button>
+                  {selected.kind === 'photo' ? (
+                    <button type="button" className="secondary-button" disabled={editor.document.shots <= 1} onClick={() => { run((current) => removePhotoElement(current, selected.slotNumber)); editor.select(null); }}>Remove photo slot</button>
+                  ) : (
+                    <button type="button" className="secondary-button" onClick={() => { run((current) => removeElement(current, selected.id)); editor.select(null); }}>Remove element</button>
                   )}
-                  <button type="button" className="secondary-button" onClick={() => { run((current) => removeElement(current, selected.id)); editor.select(null); }}>Remove element</button>
                 </div>
               </section>
             ) : <p className="editor-hint">Select an element to edit it.</p>}

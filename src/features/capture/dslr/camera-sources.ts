@@ -73,9 +73,9 @@ export function createCameraSources(sources: CameraSources): CameraSourceDevice 
   };
 }
 
-/** The webcam to fall back to: any camera that is not the tether camera. */
+/** The webcam to fall back to: any real webcam (excluding tether, EDSDK, and simulated sources). */
 export function webcamFallback(cameras: CameraInfo[]): string {
-  return cameras.find((camera) => !isTetherDeviceId(camera.deviceId))?.deviceId ?? '';
+  return cameras.find((camera) => !isTetherDeviceId(camera.deviceId) && !isEdsdkSource(camera.deviceId) && !isSimulatedSource(camera.deviceId))?.deviceId ?? '';
 }
 
 export type CaptureSource = { device: CameraSourceDevice | null; deviceId: string; video: HTMLVideoElement | null };

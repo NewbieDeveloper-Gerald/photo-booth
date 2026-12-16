@@ -80,13 +80,17 @@ export class TetherCameraDevice implements CameraDevice {
     return [{ deviceId: TETHER_MODEL.deviceId, label: `${status.model || TETHER_MODEL.label} (tethered)` }];
   }
 
+  private activeSink: FrameStream | null = null;
+
   async startPreview(deviceId: string, resolution: CameraResolution): Promise<MediaStream> {
     if (!isTetherDeviceId(deviceId)) throw new TetherCameraError('That camera is not the tether camera.');
     const status: TetherStatus = await this.bridge.status().catch(() => ({
       available: false, helper: 'gphoto2', model: TETHER_MODEL.label, cameras: [], reason: null,
     }));
     if (!status.available) throw new TetherCameraError(status.reason ?? 'The tether camera is not available.');
+    this.activeSink?.close();
     const sink = this.createFrameStream(resolution);
+    this.activeSink = sink;
     try {
       await this.bridge.startLiveView(
         (jpeg) => { void sink.push(jpeg).catch(() => undefined); },
@@ -94,12 +98,15 @@ export class TetherCameraDevice implements CameraDevice {
       );
     } catch (error) {
       sink.close();
+      if (this.activeSink === sink) this.activeSink = null;
       throw new TetherCameraError(error instanceof Error ? error.message : 'The tether camera could not start.');
     }
     return sink.stream;
   }
 
   stopPreview(stream: MediaStream | null): void {
+    this.activeSink?.close();
+    this.activeSink = null;
     stream?.getTracks().forEach((track) => track.stop());
     void this.bridge.stopLiveView().catch(() => undefined);
   }

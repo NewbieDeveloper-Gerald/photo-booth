@@ -12,7 +12,15 @@ export function registerPrintingHandlers({ userDataPath, getMainWindow, wakePrin
     const owner = BrowserWindow.getFocusedWindow() ?? getMainWindow();
     if (!owner || owner.isDestroyed()) return [];
     const printers = await owner.webContents.getPrintersAsync();
-    return printers.map((printer) => ({ name: printer.name, displayName: printer.displayName }));
+    return printers.map((printer) => {
+      const extra = printer as unknown as { isDefault?: unknown; status?: unknown };
+      return {
+        name: printer.name,
+        displayName: printer.displayName,
+        ...(typeof extra.isDefault === 'boolean' ? { isDefault: extra.isDefault } : {}),
+        ...(typeof extra.status === 'number' ? { status: extra.status } : {}),
+      };
+    });
   });
   // Printing goes through the queue (F18) so jobs survive a pause, a failure or a restart.
   ipcMain.handle('print:enqueue', (_event, sessionId: unknown, printerName: unknown) => {

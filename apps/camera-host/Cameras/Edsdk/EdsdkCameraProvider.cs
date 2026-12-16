@@ -25,18 +25,19 @@ public sealed class EdsdkCameraProvider : ICameraProvider
     private readonly ObjectEventHandler objectHandler;
     private TaskCompletionSource<IntPtr>? pendingTransfer;
     private CancellationTokenSource? liveView;
+    private IntPtr liveViewCamera = IntPtr.Zero;
 
     public EdsdkCameraProvider(string? edsdkFolder)
     {
         if (!string.IsNullOrWhiteSpace(edsdkFolder))
         {
             if (!Directory.Exists(edsdkFolder)) throw new CameraHostException("edsdk.missing", $"The EDSDK folder '{edsdkFolder}' does not exist.");
-            // EdsSDK64 loads EdsImage64 from its own folder, so tell Windows where that is first.
+            // EDSDK.dll loads EdsImage.dll from its own folder, so tell Windows where that is first.
             SetDllDirectory(edsdkFolder);
         }
 
         var error = EdsInitializeSDK();
-        if (error != 0) throw new CameraHostException("edsdk.init", $"The EDSDK could not start (error 0x{error:X}). Check that EdsSDK64.dll and EdsImage64.dll are 64-bit and match this build.");
+        if (error != 0) throw new CameraHostException("edsdk.init", $"The EDSDK could not start (error 0x{error:X}). Check that EDSDK.dll and EdsImage.dll are 64-bit and match this build.");
 
         // The transfer handler is a delegate the SDK calls from its own thread; it has to stay
         // referenced for as long as the sessions are open, or the callback disappears under it.
@@ -50,7 +51,7 @@ public sealed class EdsdkCameraProvider : ICameraProvider
             {
                 Check(EdsGetChildAtIndex(list, index, out var camera), "open a camera");
                 Check(EdsOpenSession(camera), "start a camera session");
-                Check(EdsSetObjectEventHandler(camera, 0x00000200, objectHandler, IntPtr.Zero), "listen for the photo");
+                Check(EdsSetObjectEventHandler(camera, ObjectEventAll, objectHandler, IntPtr.Zero), "listen for the photo");
                 cameras.Add(camera);
                 stored[index] = new(StringComparer.Ordinal)
                 {
@@ -67,28 +68,33 @@ public sealed class EdsdkCameraProvider : ICameraProvider
 
     public IReadOnlyList<CameraInfo> List()
     {
-        var infos = new List<CameraInfo>();
-        for (var index = 0; index < cameras.Count; index++)
+        lock (gate)
         {
-            if (EdsGetDeviceInfo(cameras[index], out var info) != 0) continue;
-            var model = string.IsNullOrWhiteSpace(info.DeviceDescription) ? "Canon camera" : info.DeviceDescription;
-            infos.Add(new CameraInfo(index, model, null));
+            var infos = new List<CameraInfo>();
+            for (var index = 0; index < cameras.Count; index++)
+            {
+                if (EdsGetDeviceInfo(cameras[index], out var info) != 0) continue;
+                var model = string.IsNullOrWhiteSpace(info.DeviceDescription) ? "Canon camera" : info.DeviceDescription;
+                infos.Add(new CameraInfo(index, model, null));
+            }
+            return infos;
         }
-        return infos;
     }
 
     public CameraCapabilities Capabilities(int index)
     {
-        var camera = Camera(index);
-        var capabilities = new CameraCapabilities
+        lock (gate)
         {
-            ["iso"] = Choices(camera, PropIdIsoSpeed, EdsLabelTables.Iso),
-            ["shutter"] = Choices(camera, PropIdTv, EdsLabelTables.Tv),
-            ["aperture"] = Choices(camera, PropIdAv, EdsLabelTables.Av),
-            ["whiteBalance"] = Choices(camera, PropIdWhiteBalance, EdsLabelTables.WhiteBalance),
-            ["quality"] = Choices(camera, PropIdImageQuality, []),
-        };
-        return capabilities;
+            var camera = Camera(index);
+            return new CameraCapabilities
+            {
+                ["iso"] = Choices(camera, PropIdIsoSpeed, EdsLabelTables.Iso),
+                ["shutter"] = Choices(camera, PropIdTv, EdsLabelTables.Tv),
+                ["aperture"] = Choices(camera, PropIdAv, EdsLabelTables.Av),
+                ["whiteBalance"] = Choices(camera, PropIdWhiteBalance, EdsLabelTables.WhiteBalance),
+                ["quality"] = Choices(camera, PropIdImageQuality, []),
+            };
+        }
     }
 
     /// <summary>Asks the body which values it accepts; a control the body refuses comes back empty.</summary>
@@ -107,6 +113,7 @@ public sealed class EdsdkCameraProvider : ICameraProvider
 
     public CameraSettingsPair Settings(int index)
     {
+        _ = Camera(index);
         var pair = new CameraSettingsPair();
         foreach (var role in stored[index].Keys) pair[role] = new Dictionary<string, string>(stored[index][role], StringComparer.Ordinal);
         return pair;
@@ -152,23 +159,38 @@ public sealed class EdsdkCameraProvider : ICameraProvider
 
     public void StartLiveView(int index, Action<byte[]> onFrame, Action<string, string> onError)
     {
-        var camera = Camera(index);
-        StopLiveView();
-        Apply(index, "liveView");
-        WriteUInt32(camera, PropIdEvfMode, 1);
-        WriteUInt32(camera, PropIdEvfOutputDevice, EvfOutputToPc);
+        IntPtr camera;
+        lock (gate)
+        {
+            camera = Camera(index);
+            StopLiveView();
+            Apply(index, "liveView");
+            Check(WriteUInt32(camera, PropIdEvfMode, 1), "enable live view");
+            Check(WriteUInt32(camera, PropIdEvfOutputDevice, EvfOutputToPc), "route live view to PC");
+            liveViewCamera = camera;
+        }
 
         var token = new CancellationTokenSource();
         liveView = token;
         _ = Task.Run(async () =>
         {
+            var consecutiveEmpty = 0;
             while (!token.IsCancellationRequested)
             {
                 var started = DateTime.UtcNow;
                 try
                 {
                     var jpeg = GrabFrame(camera);
-                    if (jpeg is { Length: > 0 }) onFrame(jpeg);
+                    if (jpeg is { Length: > 0 })
+                    {
+                        consecutiveEmpty = 0;
+                        onFrame(jpeg);
+                    }
+                    else if (++consecutiveEmpty > 48)
+                    {
+                        onError("camera.liveViewFailed", "The camera stopped sending live-view frames. Check the USB cable.");
+                        break;
+                    }
                 }
                 catch (Exception error)
                 {
@@ -177,9 +199,14 @@ public sealed class EdsdkCameraProvider : ICameraProvider
                 }
 
                 var budget = TimeSpan.FromMilliseconds(1000d / FpsCeiling) - (DateTime.UtcNow - started);
-                if (budget > TimeSpan.Zero) await Task.Delay(budget, token.Token).ConfigureAwait(false);
+                if (budget > TimeSpan.Zero)
+                {
+                    try { await Task.Delay(budget, token.Token).ConfigureAwait(false); }
+                    catch (OperationCanceledException) { break; }
+                }
             }
-        }, token.Token);
+            token.Dispose();
+        }, CancellationToken.None);
     }
 
     /// <summary>One live-view frame: EDSDK hands over a JPEG in a memory stream.</summary>
@@ -216,16 +243,26 @@ public sealed class EdsdkCameraProvider : ICameraProvider
         var token = liveView;
         liveView = null;
         token?.Cancel();
-        token?.Dispose();
+        lock (gate)
+        {
+            if (liveViewCamera != IntPtr.Zero)
+            {
+                WriteUInt32(liveViewCamera, PropIdEvfOutputDevice, EvfOutputOff);
+                liveViewCamera = IntPtr.Zero;
+            }
+        }
     }
 
-    public void Focus(int index) => lock (gate)
+    public void Focus(int index)
     {
-        var camera = Camera(index);
-        EdsSendCommand(camera, CommandPressShutterButton, ShutterButtonHalfway);
-        Thread.Sleep(450);
-        EdsSendCommand(camera, CommandPressShutterButton, ShutterButtonOff);
-    };
+        lock (gate)
+        {
+            var camera = Camera(index);
+            EdsSendCommand(camera, CommandPressShutterButton, ShutterButtonHalfway);
+            Thread.Sleep(450);
+            EdsSendCommand(camera, CommandPressShutterButton, ShutterButtonOff);
+        }
+    }
 
     /// <summary>
     /// Fires the shutter with the capture settings, keeping a copy on the card as well as on the
@@ -233,11 +270,17 @@ public sealed class EdsdkCameraProvider : ICameraProvider
     /// </summary>
     public void Shutter(int index)
     {
-        var camera = Camera(index);
-        Apply(index, "capture");
         lock (gate)
         {
-            WriteUInt32(camera, PropIdSaveTo, SaveToBoth);
+            var camera = Camera(index);
+            if (pendingTransfer is { Task.IsCompletedSuccessfully: true } stale)
+            {
+                EdsRelease(stale.Task.Result);
+            }
+            Apply(index, "capture");
+            Check(WriteUInt32(camera, PropIdSaveTo, SaveToBoth), "set save destination");
+            // Tell EDSDK the host PC has capacity to receive photos when SaveTo includes Host.
+            EdsSetCapacity(camera, new EdsCapacity { NumberOfFreeClusters = 0x7FFFFFFF, BytesPerSector = 0x1000, Reset = 1 });
             pendingTransfer = new TaskCompletionSource<IntPtr>(TaskCreationOptions.RunContinuationsAsynchronously);
             Check(EdsSendCommand(camera, CommandTakePicture, 0), "fire the shutter");
         }
@@ -248,7 +291,16 @@ public sealed class EdsdkCameraProvider : ICameraProvider
     {
         var source = pendingTransfer;
         if (source is null) throw new CameraHostException("camera.noShot", "No photo is on its way; the shutter has not fired yet.");
-        if (!source.Task.Wait(TransferTimeout))
+
+        // Console apps have no Win32 message loop; pump EdsGetEvent so EDSDK delivers ObjectEventDirItemRequestTransfer.
+        var deadline = DateTime.UtcNow + TransferTimeout;
+        while (!source.Task.IsCompleted && DateTime.UtcNow < deadline)
+        {
+            lock (gate) EdsGetEvent();
+            source.Task.Wait(25);
+        }
+
+        if (!source.Task.IsCompleted)
         {
             pendingTransfer = null;
             throw new CameraHostException("camera.transferTimeout", "The camera did not hand over the photo in time. Check the cable and the card.");
@@ -258,17 +310,26 @@ public sealed class EdsdkCameraProvider : ICameraProvider
         pendingTransfer = null;
         try
         {
-            Check(EdsGetDirectoryItemInfo(item, out var info), "read the photo details");
-            var path = Path.Combine(Path.GetTempPath(), $"boothwright-camera-{Guid.NewGuid():N}{Path.GetExtension(info.FileName)}");
-            if (EdsCreateFileStream(path, 1, 2, out var stream) != 0) throw new CameraHostException("camera.transferFailed", "The camera photo could not be written to disk.");
+            EdsDirectoryItemInfo info;
+            lock (gate) Check(EdsGetDirectoryItemInfo(item, out info), "read the photo details");
+            var ext = Path.GetExtension(info.FileName);
+            var path = Path.Combine(Path.GetTempPath(), $"boothwright-camera-{Guid.NewGuid():N}{(string.IsNullOrWhiteSpace(ext) ? ".jpg" : ext)}");
+            IntPtr stream;
+            lock (gate)
+            {
+                if (EdsCreateFileStream(path, 1, 2, out stream) != 0) throw new CameraHostException("camera.transferFailed", "The camera photo could not be written to disk.");
+            }
             try
             {
                 lock (gate) Check(EdsDownload(item, info.Size, stream), "download the photo");
             }
             finally
             {
-                EdsRelease(stream);
-                lock (gate) EdsDownloadComplete(item);
+                lock (gate)
+                {
+                    EdsRelease(stream);
+                    EdsDownloadComplete(item);
+                }
             }
             var bytes = File.ReadAllBytes(path);
             File.Delete(path);
@@ -307,10 +368,10 @@ public sealed class EdsdkCameraProvider : ICameraProvider
         ? cameras[index]
         : throw new CameraHostException("camera.notFound", $"There is no camera {index}. Ask the booth to list cameras again.");
 
-    private static void WriteUInt32(IntPtr camera, uint propertyId, int value)
+    private static uint WriteUInt32(IntPtr camera, uint propertyId, int value)
     {
         var bytes = BitConverter.GetBytes(value);
-        EdsSetPropertyData(camera, propertyId, 0, 4, bytes);
+        return EdsSetPropertyData(camera, propertyId, 0, 4, bytes);
     }
 
     private static void Check(uint error, string what)

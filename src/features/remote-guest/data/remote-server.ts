@@ -47,6 +47,7 @@ export type RemoteHub = {
   pushFrame: (jpeg: Uint8Array) => void;
   onCommand: (listener: (command: RemoteCommand) => void) => void;
   clientCount: () => number;
+  disconnectAll?: () => void;
   close: () => Promise<void>;
 };
 
@@ -74,12 +75,17 @@ export function createRemoteServer(options: RemoteServerOptions): Promise<Remote
   let view: RemoteView | null = null;
   let lastFrame: Buffer | null = null;
 
+  const removeClient = (client: Client): void => {
+    if (clients.delete(client)) options.onClientsChanged?.(clients.size);
+    try { client.socket.destroy(); } catch { /* already gone */ }
+  };
+
   const broadcastView = (payload: string): void => {
     if (clients.size === 0) return;
     const frame = encodeTextFrame(payload);
     for (const client of clients) {
-      if (!client.socket.writable) continue;
-      try { client.socket.write(frame); } catch { clients.delete(client); }
+      if (!client.socket.writable) { removeClient(client); continue; }
+      try { client.socket.write(frame); } catch { removeClient(client); }
     }
   };
 
@@ -105,25 +111,28 @@ export function createRemoteServer(options: RemoteServerOptions): Promise<Remote
 
   const sendView = (client: Client): void => {
     const payload = JSON.stringify(view ?? { stage: 'off', message: 'The booth has not reported its state yet.' });
-    try { client.socket.write(encodeTextFrame(payload)); } catch { clients.delete(client); }
+    try { client.socket.write(encodeTextFrame(payload)); } catch { removeClient(client); }
   };
 
   const handleClientFrame = (client: Client, text: string): void => {
+    if (!options.isEnabled() || !view) return;
     const now = Date.now();
     if (now - client.lastCommandAt < COMMAND_MIN_INTERVAL_MS) return;
     let parsed: unknown;
     try { parsed = JSON.parse(text); } catch { return; }
-    const command = parseRemoteCommand(parsed, view?.shotCount || 6);
+    const command = parseRemoteCommand(parsed, view.shotCount || 6);
     if (!command) return;
     // Defence in depth: the booth screen also checks the stage. A tablet that sends a command
     // for a stage it is not in is simply ignored here.
-    if (view && !isRemoteCommandAllowed(view, command)) return;
+    if (!isRemoteCommandAllowed(view, command)) return;
     client.lastCommandAt = now;
     for (const listener of listeners) listener(command);
   };
 
   const onUpgrade = (request: IncomingMessage, socket: Duplex, head: Buffer): void => {
-    const url = new URL(request.url ?? '/', 'http://localhost');
+    let url: URL;
+    try { url = new URL(request.url ?? '/', 'http://localhost'); }
+    catch { rejectUpgrade(socket, '400 Bad Request'); return; }
     if (url.pathname !== `${prefix}/ws`) { rejectUpgrade(socket, '404 Not Found'); return; }
     if (!options.isEnabled()) { rejectUpgrade(socket, '403 Forbidden'); return; }
     if (clients.size >= maxClients) { rejectUpgrade(socket, '503 Service Unavailable'); return; }
@@ -191,7 +200,9 @@ export function createRemoteServer(options: RemoteServerOptions): Promise<Remote
   };
 
   const server = http.createServer((request, response) => {
-    const url = new URL(request.url ?? '/', 'http://localhost');
+    let url: URL;
+    try { url = new URL(request.url ?? '/', 'http://localhost'); }
+    catch { response.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' }).end('Bad request'); return; }
     // The token is the whole access control here, so a wrong one is a plain 404.
     if (url.pathname !== prefix && !url.pathname.startsWith(`${prefix}/`)) {
       response.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }).end('Not found');
@@ -206,6 +217,7 @@ export function createRemoteServer(options: RemoteServerOptions): Promise<Remote
     response.setHeader('X-Robots-Tag', 'noindex, nofollow, noarchive');
     response.setHeader('Referrer-Policy', 'no-referrer');
     response.setHeader('X-Content-Type-Options', 'nosniff');
+    response.setHeader('Content-Security-Policy', "default-src 'self'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ws: wss:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'");
     if (url.pathname === `${prefix}/stream.mjpg`) { serveStream(request, response); return; }
     if (url.pathname === `${prefix}/app.js`) {
       response.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-store' });
@@ -229,11 +241,21 @@ export function createRemoteServer(options: RemoteServerOptions): Promise<Remote
   const heartbeat = setInterval(() => {
     const now = Date.now();
     for (const client of clients) {
-      if (now - client.lastSeen > CLIENT_IDLE_TIMEOUT_MS) { clients.delete(client); client.socket.destroy(); options.onClientsChanged?.(clients.size); continue; }
-      try { client.socket.write(encodePingFrame()); } catch { clients.delete(client); }
+      if (now - client.lastSeen > CLIENT_IDLE_TIMEOUT_MS) { removeClient(client); continue; }
+      try { client.socket.write(encodePingFrame()); } catch { removeClient(client); }
     }
   }, PING_INTERVAL_MS);
   heartbeat.unref();
+
+  const disconnectAll = (): void => {
+    for (const client of clients) {
+      try { client.socket.end(encodeCloseFrame(1001)); } catch { /* already gone */ }
+      try { client.socket.destroy(); } catch { /* already gone */ }
+    }
+    if (clients.size > 0) { clients.clear(); options.onClientsChanged?.(0); }
+    for (const stream of streams) { try { stream.response.destroy(); } catch { /* already gone */ } }
+    streams.clear();
+  };
 
   return new Promise((resolve, reject) => {
     server.once('error', reject);
@@ -245,15 +267,10 @@ export function createRemoteServer(options: RemoteServerOptions): Promise<Remote
         pushFrame,
         onCommand: (listener) => { listeners.push(listener); },
         clientCount: () => clients.size,
+        disconnectAll,
         close: () => new Promise<void>((done) => {
           clearInterval(heartbeat);
-          for (const client of clients) {
-            try { client.socket.end(encodeCloseFrame(1001)); } catch { /* already gone */ }
-            try { client.socket.destroy(); } catch { /* already gone */ }
-          }
-          if (clients.size > 0) { clients.clear(); options.onClientsChanged?.(0); }
-          for (const stream of streams) { try { stream.response.destroy(); } catch { /* already gone */ } }
-          streams.clear();
+          disconnectAll();
           // Long-lived streams and tablets are the point of this server; closing must not wait
           // for them to go idle first.
           server.closeAllConnections?.();

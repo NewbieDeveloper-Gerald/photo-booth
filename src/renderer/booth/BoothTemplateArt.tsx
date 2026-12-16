@@ -17,22 +17,26 @@ type BoothTemplateArtProps = {
  * while a guest is tapping.
  */
 export function BoothTemplateArt({ template, className = '', showNumbers = true }: BoothTemplateArtProps): React.JSX.Element {
+  const shotCount = new Set(template.boxes.map((box, index) => box.slotNumber ?? index + 1)).size;
   return (
     <div
       className={`booth-art ${className}`}
       style={{ aspectRatio: String(template.pageAspect) }}
       role="img"
-      aria-label={`${template.name}, ${template.boxes.length} ${template.boxes.length === 1 ? 'photo' : 'photos'}, ${template.pageLabel}`}
+      aria-label={`${template.name}, ${shotCount} ${shotCount === 1 ? 'photo' : 'photos'}, ${template.pageLabel}`}
     >
-      {template.boxes.map((box, index) => (
-        <span
-          key={`${template.id}-${index}`}
-          className={`booth-slot ${slotColorClass(index + 1)}`}
-          style={{ left: `${box.x}%`, top: `${box.y}%`, width: `${box.width}%`, height: `${box.height}%` }}
-        >
-          {showNumbers && <b>{index + 1}</b>}
-        </span>
-      ))}
+      {template.boxes.map((box, index) => {
+        const number = box.slotNumber ?? index + 1;
+        return (
+          <span
+            key={`${template.id}-${index}`}
+            className={`booth-slot ${slotColorClass(number)}`}
+            style={{ left: `${box.x}%`, top: `${box.y}%`, width: `${box.width}%`, height: `${box.height}%` }}
+          >
+            {showNumbers && <b>{number}</b>}
+          </span>
+        );
+      })}
       {template.footer && <span className="booth-art-footer">{template.footer}</span>}
     </div>
   );

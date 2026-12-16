@@ -87,8 +87,24 @@ export function createCameraHostClient(options: CameraHostClientOptions): Camera
     else entry.reject(new CameraHostError(message.error.code, message.error.message));
   });
 
-  transport.onData(parse);
+  const closeClient = (reason: string): void => {
+    if (disposed) return;
+    disposed = true;
+    failAll(new CameraHostError('closed', reason || 'The camera host stopped.'));
+    transport.kill();
+    onClosed?.(reason);
+  };
+
+  transport.onData((chunk) => {
+    if (disposed) return;
+    try {
+      parse(chunk);
+    } catch (error) {
+      closeClient(error instanceof Error ? error.message : 'The camera host sent invalid data.');
+    }
+  });
   transport.onClose((reason) => {
+    if (disposed) return;
     disposed = true;
     failAll(new CameraHostError('closed', reason || 'The camera host stopped.'));
     onClosed?.(reason);
@@ -117,12 +133,6 @@ export function createCameraHostClient(options: CameraHostClientOptions): Camera
   return {
     call,
     pendingCount: () => pending.size,
-    dispose: (reason = 'The booth closed the camera.') => {
-      if (disposed) return;
-      disposed = true;
-      failAll(new CameraHostError('closed', reason));
-      transport.kill();
-      onClosed?.(reason);
-    },
+    dispose: (reason = 'The booth closed the camera.') => closeClient(reason),
   };
 }

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BrowserCameraDevice, EdsdkCameraDevice, SIMULATED_DEVICE_ID, TetherCameraDevice,
-  cameraErrorMessage, createCameraSources, createSimulatedCamera, isTetherDeviceId, webcamFallback,
+  cameraErrorMessage, createCameraSources, createSimulatedCamera, isEdsdkDeviceId, isTetherDeviceId, webcamFallback,
   type CameraInfo, type CameraResolution, type TetherStatus,
 } from '../../features/capture';
 import { createCameraHostBridge } from '../lib/camera-host-bridge';
@@ -47,6 +47,14 @@ export function useCameraController({
   }, []);
 
   const simulatedCamera = useMemo(() => (simulatedCameraEnabled ? createSimulatedCamera() : null), [simulatedCameraEnabled]);
+  const simulatedCameraRef = useRef(simulatedCamera);
+  useEffect(() => {
+    if (simulatedCameraRef.current && simulatedCameraRef.current !== simulatedCamera) {
+      simulatedCameraRef.current.stopPreview(null);
+    }
+    simulatedCameraRef.current = simulatedCamera;
+    return () => { simulatedCamera?.stopPreview(null); };
+  }, [simulatedCamera]);
 
   const camera = useMemo(() => {
     const webcam = typeof navigator !== 'undefined' && navigator.mediaDevices ? new BrowserCameraDevice() : null;
@@ -72,15 +80,15 @@ export function useCameraController({
     if (videoRef.current) videoRef.current.srcObject = null;
   }, []);
 
-  const startCameraRef = useRef<(deviceId: string, quality: CameraResolution) => Promise<void>>(async () => undefined);
+  const startCameraRef = useRef<(deviceId: string, quality: CameraResolution, sourceOverride?: ReturnType<typeof createCameraSources>, preserveNotice?: boolean) => Promise<void>>(async () => undefined);
 
-  const startCamera = useCallback(async (deviceId: string, quality: CameraResolution, sourceOverride = cameraRef.current): Promise<void> => {
+  const startCamera = useCallback(async (deviceId: string, quality: CameraResolution, sourceOverride = cameraRef.current, preserveNotice = false): Promise<void> => {
     if (!sourceOverride) { setStatus('Camera access is not available in this environment.'); return; }
     const sequence = ++startSequence.current;
     sourceOverride.stopPreview(currentStream.current);
     currentStream.current = null;
     setCameraReady(false);
-    setErrorMessage('');
+    if (!preserveNotice) setErrorMessage('');
     setActualResolution('');
     setStatus('Connecting to camera…');
     try {
@@ -101,10 +109,11 @@ export function useCameraController({
       setStatus('Camera unavailable');
       const devices = await sourceOverride.listCameras().catch(() => []);
       setCameras(devices);
-      const fallback = isTetherDeviceId(deviceId) ? webcamFallback(devices) : '';
+      const fallback = (isTetherDeviceId(deviceId) || isEdsdkDeviceId(deviceId)) ? webcamFallback(devices) : '';
       if (fallback) {
+        setSelectedCameraId(fallback);
         setErrorMessage(`${cameraErrorMessage(error)} The booth is using the webcam instead.`);
-        await startCameraRef.current(fallback, quality);
+        await startCameraRef.current(fallback, quality, sourceOverride, true);
         return;
       }
       setErrorMessage(cameraErrorMessage(error));
@@ -125,12 +134,13 @@ export function useCameraController({
       const devices = await camera?.listCameras().catch(() => []) ?? [];
       setCameras(devices);
       const fallback = webcamFallback(devices);
-      setErrorMessage(fallback ? `${tetherError} The booth is using the webcam instead.` : tetherError);
+      const usingDslr = isTetherDeviceId(selectedCameraId) || isEdsdkDeviceId(selectedCameraId);
+      setErrorMessage(fallback && usingDslr ? `${tetherError} The booth is using the webcam instead.` : tetherError);
       setTetherError('');
       await refreshTetherStatus();
-      if (fallback && isTetherDeviceId(selectedCameraId)) {
+      if (fallback && usingDslr) {
         setSelectedCameraId(fallback);
-        await startCameraRef.current(fallback, resolution);
+        await startCameraRef.current(fallback, resolution, cameraRef.current, true);
       }
     })();
   }, [tetherError, camera, refreshTetherStatus, resolution, selectedCameraId, setErrorMessage]);
@@ -140,8 +150,10 @@ export function useCameraController({
     if (enableSimulated) setSimulatedCameraEnabled(true);
     setResolution(initialResolution);
     const webcam = typeof navigator !== 'undefined' && navigator.mediaDevices ? new BrowserCameraDevice() : null;
+    const simulated = enableSimulated ? (simulatedCameraRef.current ?? createSimulatedCamera()) : null;
+    if (simulated) simulatedCameraRef.current = simulated;
     const bootSources = enableSimulated
-      ? createCameraSources({ webcam, tether: tetherCamera, edsdk: edsdkCamera, simulated: createSimulatedCamera() })
+      ? createCameraSources({ webcam, tether: tetherCamera, edsdk: edsdkCamera, simulated })
       : cameraRef.current;
     if (!bootSources) { setStatus('Camera access is not available.'); return; }
     const devices = await bootSources.listCameras().catch(() => []);
@@ -154,14 +166,21 @@ export function useCameraController({
   const handleSimulatedCameraToggle = useCallback((enabled: boolean) => {
     setSimulatedCameraEnabled(enabled);
     void savePreference('simulatedCamera', enabled ? 'on' : 'off').catch(() => setErrorMessage('Could not save the camera setting.'));
+    if (!enabled) simulatedCameraRef.current?.stopPreview(null);
     const fallback = enabled ? SIMULATED_DEVICE_ID : webcamFallback(cameras);
     if (fallback) {
       setSelectedCameraId(fallback);
       const webcam = typeof navigator !== 'undefined' && navigator.mediaDevices ? new BrowserCameraDevice() : null;
-      const nextSources = createCameraSources({ webcam, tether: tetherCamera, edsdk: edsdkCamera, simulated: enabled ? createSimulatedCamera() : null });
+      const simulated = enabled ? (simulatedCameraRef.current ?? createSimulatedCamera()) : null;
+      if (simulated) simulatedCameraRef.current = simulated;
+      const nextSources = createCameraSources({ webcam, tether: tetherCamera, edsdk: edsdkCamera, simulated });
       void startCamera(fallback, resolution, nextSources);
+    } else {
+      stopCurrentStream();
+      setSelectedCameraId('');
+      setStatus('No camera connected');
     }
-  }, [cameras, edsdkCamera, resolution, setErrorMessage, startCamera, tetherCamera]);
+  }, [cameras, edsdkCamera, resolution, setErrorMessage, setStatus, startCamera, stopCurrentStream, tetherCamera]);
 
   const refreshCameras = useCallback(async () => {
     if (!camera) return;

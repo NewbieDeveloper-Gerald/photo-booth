@@ -18,6 +18,7 @@ export function spawnHostTransport(program: string, args: string[] = []): HostTr
     onClose(reason);
   };
 
+  child.stdin.on('error', () => undefined);
   child.stdout.on('data', (chunk: Buffer) => onData(new Uint8Array(chunk)));
   child.stderr.on('data', (chunk: Buffer) => console.warn(`camera host: ${chunk.toString().trim()}`));
   child.on('error', (error) => finish(error.message));
@@ -25,14 +26,20 @@ export function spawnHostTransport(program: string, args: string[] = []): HostTr
 
   return {
     write(bytes: Uint8Array) {
-      if (closed) return;
+      if (closed || child.stdin.destroyed) return;
       child.stdin.write(Buffer.from(bytes));
     },
     onData(listener) { onData = listener; },
     onClose(listener) { onClose = listener; },
     kill() {
       closed = true;
-      if (!child.killed) child.kill();
+      // Close stdin first so the C# host can exit cleanly and release Canon's USB session before force-kill.
+      try { child.stdin.end(); } catch { /* already closed */ }
+      if (child.exitCode === null && !child.killed) {
+        const forceKill = setTimeout(() => { if (child.exitCode === null && !child.killed) child.kill(); }, 300);
+        forceKill.unref();
+        child.once('exit', () => clearTimeout(forceKill));
+      }
     },
   };
 }

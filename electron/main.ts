@@ -17,6 +17,7 @@ import { readRemoteToken } from '../src/features/remote-guest/node.js';
 import { createBoothWindowController } from './windows/booth-window.js';
 import { startCameraService, type CameraService } from './services/camera-service.js';
 import { chooseUserDataFolder } from '../src/shared/paths/user-data-path.js';
+import { hasAdminPin } from '../src/features/security/node.js';
 
 // Identity (Boothwright) and data folder. The product name is new; the folder a booth has been
 // writing to is not something a rename gets to change, so the existing one wins when it is there.
@@ -25,12 +26,33 @@ app.setPath('userData', path.join(app.getPath('appData'), chooseUserDataFolder({
   exists: (folder) => fs.existsSync(path.join(app.getPath('appData'), folder)),
 })));
 
-const boothWindow = createBoothWindowController();
+const singleInstance = app.requestSingleInstanceLock();
+if (!singleInstance) {
+  app.quit();
+}
+
+const boothWindow = createBoothWindowController({
+  canCloseWithoutPin: () => {
+    try { return !hasAdminPin(app.getPath('userData')); } catch { return true; }
+  },
+});
 let mainWindow: BrowserWindow | null = null;
 let downloadServer: Server | null = null;
 let remoteGuest: RemoteGuestService | null = null;
 let dslr: DslrService | null = null;
 let camera: CameraService | null = null;
+
+function createAndTrackMainWindow(): BrowserWindow {
+  const window = boothWindow.create();
+  window.on('closed', () => { if (mainWindow === window) mainWindow = null; });
+  return window;
+}
+
+app.on('second-instance', () => {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.focus();
+});
 
 /**
  * A failure this early has no window to show it in, and an unhandled rejection leaves a blank
@@ -57,7 +79,7 @@ function reportStartupFailure(error: unknown): void {
   app.quit();
 }
 
-app.whenReady().then(async () => {
+if (singleInstance) app.whenReady().then(async () => {
   const userDataPath = app.getPath('userData');
   // An older database may have been adopted or rebuilt on the way; say so in the terminal.
   for (const repair of initializeStorage(userDataPath)) console.warn(`schema: ${repair}`);
@@ -76,7 +98,7 @@ app.whenReady().then(async () => {
     userDataPath,
     onClientsChanged: () => {
       const info = remoteGuest?.info();
-      if (info) mainWindow?.webContents.send('remote:status', info);
+      if (info && mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('remote:status', info);
     },
   });
 
@@ -119,15 +141,24 @@ app.whenReady().then(async () => {
     callback(permission === 'media');
   });
 
-  mainWindow = boothWindow.create();
+  mainWindow = createAndTrackMainWindow();
   app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) mainWindow = boothWindow.create();
+    if (BrowserWindow.getAllWindows().length === 0) mainWindow = createAndTrackMainWindow();
   });
 }).catch(reportStartupFailure);
 
-app.on('before-quit', () => {
-  if (downloadServer) downloadServer.close();
-  void remoteGuest?.stop();
+// Tear down HTTP/WS servers in will-quit (after close has been permitted), never in before-quit
+// where a blocked kiosk close would leave the running booth with dead servers.
+app.on('will-quit', () => {
+  if (downloadServer) {
+    downloadServer.closeAllConnections?.();
+    downloadServer.close();
+    downloadServer = null;
+  }
+  if (remoteGuest) {
+    void remoteGuest.stop().catch(() => undefined);
+    remoteGuest = null;
+  }
 });
 
 app.on('window-all-closed', () => {

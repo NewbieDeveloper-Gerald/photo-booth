@@ -45,6 +45,14 @@ export type BoothFlowProps = {
   onOpenSettings: () => void;
   onExit: () => void;
   onOpenConsent: () => void;
+  /** When false, hides Email and SMS link actions on Share and Browse screens. */
+  sendLinkEnabled?: boolean;
+  /** When set, tapping the privacy footer shows a read-only notice instead of starting a session. */
+  consentNotice?: string;
+  /** Optional look/filter picker rendered on the Template screen when enabled for the event. */
+  filterPicker?: React.ReactNode;
+  onBackTemplate?: () => void;
+  onSharePromptChange?: (open: boolean) => void;
 };
 
 const CAMERA_GLYPH = (
@@ -158,12 +166,7 @@ type StartScreenProps = {
   recentThumbs: string[];
   /** The remote-control QR: scan it with a phone and the phone becomes the booth's screen. */
   remoteQrUrl: string | null;
-  menuOpen: boolean;
-  onToggleMenu: () => void;
   onStart: () => void;
-  onOpenBrowse: () => void;
-  onOpenSettings: () => void;
-  onExit: () => void;
   onOpenConsent: () => void;
   message: string;
 };
@@ -194,13 +197,6 @@ function StartScreen(props: StartScreenProps): React.JSX.Element {
       <button type="button" className="booth-consent" onClick={props.onOpenConsent}>
         Photos are kept on this booth and shared only with your consent
       </button>
-      {props.menuOpen && (
-        <div className="booth-menu" role="menu">
-          <button type="button" role="menuitem" onClick={props.onOpenBrowse}>{ICON_GRID}<span>Browse photos</span></button>
-          <button type="button" role="menuitem" onClick={props.onOpenSettings}>{ICON_GEAR}<span>Settings</span></button>
-          <button type="button" role="menuitem" onClick={props.onExit}>{ICON_POWER}<span>Exit booth</span></button>
-        </div>
-      )}
     </div>
   );
 }
@@ -210,11 +206,13 @@ type TemplateScreenProps = {
   selectedTemplateId: string;
   onSelectTemplate: (layoutId: string) => void;
   onNext: () => void;
+  onBack?: () => void;
+  filterPicker?: React.ReactNode;
   busy: boolean;
 };
 
 /** Choose a template: one big preview of what is picked, a carousel of the rest, one Next. */
-function TemplateScreen({ templates, selectedTemplateId, onSelectTemplate, onNext, busy }: TemplateScreenProps): React.JSX.Element {
+function TemplateScreen({ templates, selectedTemplateId, onSelectTemplate, onNext, onBack, filterPicker, busy }: TemplateScreenProps): React.JSX.Element {
   const track = useRef<HTMLDivElement | null>(null);
   const selectedIndex = Math.max(0, templates.findIndex((template) => template.id === selectedTemplateId));
   const selected = templates[selectedIndex] ?? null;
@@ -247,28 +245,35 @@ function TemplateScreen({ templates, selectedTemplateId, onSelectTemplate, onNex
       <div className="booth-carousel">
         <button type="button" className="booth-arrow" aria-label="Previous template" onClick={() => step(-1)} disabled={templates.length < 2}>‹</button>
         <div className="booth-carousel-track" ref={track} role="listbox" aria-label="Templates">
-          {templates.map((template, index) => (
-            <button
-              key={template.id}
-              type="button"
-              role="option"
-              aria-selected={template.id === selectedTemplateId}
-              aria-label={`${template.name}, ${template.boxes.length} photos`}
-              className={`booth-card ${template.id === selectedTemplateId ? 'selected' : ''}`}
-              onClick={() => onSelectTemplate(template.id)}
-              disabled={busy}
-            >
-              <BoothTemplateArt template={template} className="booth-art-card" showNumbers={template.boxes.length <= 4} />
-              <span className="booth-card-name">{index + 1} · {template.pageLabel}</span>
-            </button>
-          ))}
+          {templates.map((template, index) => {
+            const shotCount = new Set(template.boxes.map((box, boxIndex) => box.slotNumber ?? boxIndex + 1)).size;
+            return (
+              <button
+                key={template.id}
+                type="button"
+                role="option"
+                aria-selected={template.id === selectedTemplateId}
+                aria-label={`${template.name}, ${shotCount} ${shotCount === 1 ? 'photo' : 'photos'}`}
+                className={`booth-card ${template.id === selectedTemplateId ? 'selected' : ''}`}
+                onClick={() => onSelectTemplate(template.id)}
+                disabled={busy}
+              >
+                <BoothTemplateArt template={template} className="booth-art-card" showNumbers={shotCount <= 4} />
+                <span className="booth-card-name">{index + 1} · {template.pageLabel}</span>
+              </button>
+            );
+          })}
         </div>
         <button type="button" className="booth-arrow" aria-label="Next template" onClick={() => step(1)} disabled={templates.length < 2}>›</button>
       </div>
       <div className="booth-scroll-hint" aria-hidden="true">
         <span style={{ width: `${Math.round(((selectedIndex + 1) / Math.max(templates.length, 1)) * 100)}%` }} />
       </div>
-      <button type="button" className="booth-primary booth-next" onClick={onNext} disabled={busy || !selected}>Next</button>
+      {filterPicker}
+      <div className="booth-template-actions">
+        {onBack && <button type="button" className="booth-secondary" onClick={onBack} disabled={busy}>Back</button>}
+        <button type="button" className="booth-primary booth-next" onClick={onNext} disabled={busy || !selected}>Next</button>
+      </div>
       {busy && <p className="booth-hint" role="status">Starting your session…</p>}
     </div>
   );
@@ -323,11 +328,18 @@ type ContactPromptProps = {
   onSubmit: (value: string) => void;
 };
 
+function isValidSmsInput(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (!/^\+?[0-9\s().-]+$/.test(trimmed)) return false;
+  const digits = trimmed.replace(/\D/g, '');
+  return digits.length >= 8 && digits.length <= 15;
+}
+
 /** Email or phone, on a keyboard a guest can actually use: big field, one button, one way back. */
 function ContactPrompt({ channel, busy, error, onCancel, onSubmit }: ContactPromptProps): React.JSX.Element {
   const [value, setValue] = useState('');
   const label = channel === 'email' ? 'Email address' : 'Mobile number';
-  const valid = channel === 'email' ? /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(value.trim()) : /^\+?[0-9 ]{7,16}$/.test(value.trim());
+  const valid = channel === 'email' ? /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(value.trim()) : isValidSmsInput(value);
   return (
     <div className="booth-dialog-backdrop" role="dialog" aria-modal="true" aria-label={`Send the photo by ${channel === 'email' ? 'email' : 'SMS'}`}>
       <form
@@ -366,10 +378,12 @@ type ShareScreenProps = {
   secondsLeft: number;
   sessionId: string;
   busy: boolean;
+  sendLinkEnabled: boolean;
   message: string;
   onPrint: (sessionId: string) => void;
   onSendLink: (sessionId: string, channel: 'email' | 'sms', target: string) => Promise<void>;
   onDone: () => void;
+  onPromptOpenChange?: (open: boolean) => void;
 };
 
 /** Share + print: the finished layout, the three things a guest actually wants, and a way out. */
@@ -377,6 +391,12 @@ function ShareScreen(props: ShareScreenProps): React.JSX.Element {
   const [channel, setChannel] = useState<'email' | 'sms' | null>(null);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
+  const { onPromptOpenChange } = props;
+
+  useEffect(() => {
+    onPromptOpenChange?.(channel !== null);
+    return () => { onPromptOpenChange?.(false); };
+  }, [channel, onPromptOpenChange]);
 
   const send = async (target: string): Promise<void> => {
     if (!channel) return;
@@ -402,12 +422,14 @@ function ShareScreen(props: ShareScreenProps): React.JSX.Element {
         {props.finishedUrl ? <img className="booth-final" src={props.finishedUrl} alt="Your finished layout" /> : <p className="booth-empty">Your layout is still saving…</p>}
       </div>
       <div className="booth-share-actions">
-        <button type="button" className="booth-action" onClick={() => setChannel('email')} disabled={props.busy}>
-          <span className="booth-action-dot mail">{ICON_MAIL}</span><span>Email</span>
-        </button>
-        <button type="button" className="booth-action" onClick={() => setChannel('sms')} disabled={props.busy}>
-          <span className="booth-action-dot sms">{ICON_CHAT}</span><span>SMS</span>
-        </button>
+        {props.sendLinkEnabled && <>
+          <button type="button" className="booth-action" onClick={() => setChannel('email')} disabled={props.busy}>
+            <span className="booth-action-dot mail">{ICON_MAIL}</span><span>Email</span>
+          </button>
+          <button type="button" className="booth-action" onClick={() => setChannel('sms')} disabled={props.busy}>
+            <span className="booth-action-dot sms">{ICON_CHAT}</span><span>SMS</span>
+          </button>
+        </>}
         <button type="button" className="booth-action" onClick={() => props.onPrint(props.sessionId)} disabled={props.busy}>
           <span className="booth-action-dot print">{ICON_PRINT}</span><span>Print</span>
         </button>
@@ -437,17 +459,22 @@ type BrowseScreenProps = {
   gallery: BoothGalleryItem[];
   galleryBusy: boolean;
   busy: boolean;
+  sendLinkEnabled: boolean;
+  printStatus: string;
+  shareStatus: string;
+  message: string;
   onBack: () => void;
   onPrint: (sessionId: string) => void;
   onSendLink: (sessionId: string, channel: 'email' | 'sms', target: string) => Promise<void>;
 };
 
 /** Browse: every finished layout of this event, newest first, five across. */
-function BrowseScreen({ eventName, gallery, galleryBusy, busy, onBack, onPrint, onSendLink }: BrowseScreenProps): React.JSX.Element {
+function BrowseScreen({ eventName, gallery, galleryBusy, busy, sendLinkEnabled, printStatus, shareStatus, message, onBack, onPrint, onSendLink }: BrowseScreenProps): React.JSX.Element {
   const [open, setOpen] = useState<BoothGalleryItem | null>(null);
   const [channel, setChannel] = useState<'email' | 'sms' | null>(null);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
+  const [sentNote, setSentNote] = useState('');
 
   const send = async (target: string): Promise<void> => {
     if (!channel || !open) return;
@@ -455,6 +482,7 @@ function BrowseScreen({ eventName, gallery, galleryBusy, busy, onBack, onPrint, 
     setError('');
     try {
       await onSendLink(open.sessionId, channel, target);
+      setSentNote(channel === 'email' ? 'Email link sent.' : 'SMS link sent.');
       setChannel(null);
     } catch (sendError) {
       setError(sendError instanceof Error ? sendError.message : 'It could not be sent.');
@@ -474,7 +502,7 @@ function BrowseScreen({ eventName, gallery, galleryBusy, busy, onBack, onPrint, 
       {!galleryBusy && gallery.length === 0 && <p className="booth-empty">No finished photos for this event yet.</p>}
       <div className="booth-grid">
         {gallery.map((item) => (
-          <button key={item.id} type="button" className="booth-grid-item" onClick={() => setOpen(item)} aria-label={`Photo from ${new Date(item.createdAt).toLocaleTimeString()}`}>
+          <button key={item.id} type="button" className="booth-grid-item" onClick={() => { setOpen(item); setSentNote(''); setError(''); }} aria-label={`Photo from ${new Date(item.createdAt).toLocaleTimeString()}`}>
             <img src={item.url} alt="" loading="lazy" />
           </button>
         ))}
@@ -483,10 +511,14 @@ function BrowseScreen({ eventName, gallery, galleryBusy, busy, onBack, onPrint, 
         <div className="booth-dialog-backdrop" role="dialog" aria-modal="true" aria-label="Selected photo">
           <div className="booth-dialog booth-dialog-wide">
             <img className="booth-dialog-photo" src={open.url} alt="Selected photo" />
+            {(sentNote || printStatus || shareStatus) && <p className="booth-hint" role="status">{sentNote || [printStatus, shareStatus].filter(Boolean).join(' · ')}</p>}
+            {message && <p className="booth-error" role="alert">{message}</p>}
             <div className="booth-dialog-actions">
-              <button type="button" className="booth-secondary" onClick={() => { setOpen(null); setChannel(null); }}>Close</button>
-              <button type="button" className="booth-secondary" onClick={() => setChannel('email')} disabled={busy}>Email</button>
-              <button type="button" className="booth-secondary" onClick={() => setChannel('sms')} disabled={busy}>SMS</button>
+              <button type="button" className="booth-secondary" onClick={() => { setOpen(null); setChannel(null); setSentNote(''); }}>Close</button>
+              {sendLinkEnabled && <>
+                <button type="button" className="booth-secondary" onClick={() => setChannel('email')} disabled={busy}>Email</button>
+                <button type="button" className="booth-secondary" onClick={() => setChannel('sms')} disabled={busy}>SMS</button>
+              </>}
               <button type="button" className="booth-primary" onClick={() => onPrint(open.sessionId)} disabled={busy}>Print</button>
             </div>
           </div>
@@ -506,7 +538,9 @@ function BrowseScreen({ eventName, gallery, galleryBusy, busy, onBack, onPrint, 
  */
 export function BoothFlow(props: BoothFlowProps): React.JSX.Element {
   const { screen } = props;
+  const [privacyOpen, setPrivacyOpen] = useState(false);
   const cameraVisible = screen === 'start' || screen === 'capture' || screen === 'template';
+  const sendLinkEnabled = props.sendLinkEnabled ?? true;
 
   return (
     <div className={`booth-flow booth-flow-${screen}`}>
@@ -526,18 +560,20 @@ export function BoothFlow(props: BoothFlowProps): React.JSX.Element {
         onToggleMenu={props.onToggleMenu}
         onClose={() => { window.close(); }}
       />
+      {props.menuOpen && (
+        <div className="booth-menu" role="menu">
+          <button type="button" role="menuitem" onClick={props.onOpenBrowse}>{ICON_GRID}<span>Browse photos</span></button>
+          <button type="button" role="menuitem" onClick={props.onOpenSettings}>{ICON_GEAR}<span>Settings</span></button>
+          <button type="button" role="menuitem" onClick={props.onExit}>{ICON_POWER}<span>Exit booth</span></button>
+        </div>
+      )}
       {screen === 'start' && (
         <StartScreen
           cameraReady={props.cameraReady}
           recentThumbs={props.recentThumbs}
           remoteQrUrl={props.remoteQrUrl}
-          menuOpen={props.menuOpen}
-          onToggleMenu={props.onToggleMenu}
           onStart={props.onStart}
-          onOpenBrowse={props.onOpenBrowse}
-          onOpenSettings={props.onOpenSettings}
-          onExit={props.onExit}
-          onOpenConsent={props.onOpenConsent}
+          onOpenConsent={() => { if (props.consentNotice) setPrivacyOpen(true); else props.onOpenConsent(); }}
           message={props.message}
         />
       )}
@@ -547,6 +583,8 @@ export function BoothFlow(props: BoothFlowProps): React.JSX.Element {
           selectedTemplateId={props.selectedTemplateId}
           onSelectTemplate={props.onSelectTemplate}
           onNext={props.onNext}
+          onBack={props.onBackTemplate}
+          filterPicker={props.filterPicker}
           busy={props.busy}
         />
       )}
@@ -570,10 +608,12 @@ export function BoothFlow(props: BoothFlowProps): React.JSX.Element {
           secondsLeft={props.shareSecondsLeft}
           sessionId={props.sessionId}
           busy={props.busy}
+          sendLinkEnabled={sendLinkEnabled}
           message={props.message}
           onPrint={props.onPrint}
           onSendLink={props.onSendLink}
           onDone={props.onDone}
+          onPromptOpenChange={props.onSharePromptChange}
         />
       )}
       {screen === 'browse' && (
@@ -582,10 +622,25 @@ export function BoothFlow(props: BoothFlowProps): React.JSX.Element {
           gallery={props.gallery}
           galleryBusy={props.galleryBusy}
           busy={props.busy}
+          sendLinkEnabled={sendLinkEnabled}
+          printStatus={props.printStatus}
+          shareStatus={props.shareStatus}
+          message={props.message}
           onBack={props.onCloseBrowse}
           onPrint={props.onPrint}
           onSendLink={props.onSendLink}
         />
+      )}
+      {privacyOpen && props.consentNotice && (
+        <div className="booth-dialog-backdrop" role="dialog" aria-modal="true" aria-label="Privacy notice">
+          <div className="booth-dialog">
+            <h2>Privacy &amp; photo notice</h2>
+            <p className="booth-hint">{props.consentNotice}</p>
+            <div className="booth-dialog-actions">
+              <button type="button" className="booth-primary" onClick={() => setPrivacyOpen(false)}>Close</button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

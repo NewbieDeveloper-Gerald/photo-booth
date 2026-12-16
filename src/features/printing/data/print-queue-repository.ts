@@ -11,8 +11,8 @@ import type { PrintJob, PrintJobStatus, PrintQueuePrinter, PrintQueueSummary } f
 const PAUSED_KEY = 'printQueuePaused';
 const MAX_PRINTER_NAME_LENGTH = 256;
 const MAX_PRINT_ERROR_LENGTH = 300;
-/** Prints that count against the per-session limit; a cancelled job never does. */
-const COUNTED_STATUSES = "('queued', 'printing', 'done', 'failed')";
+/** Prints that count against the per-session limit; failed and cancelled jobs never block retries. */
+const COUNTED_STATUSES = "('queued', 'printing', 'done')";
 
 function mapJob(row: Record<string, unknown>): PrintJob {
   return {
@@ -178,7 +178,8 @@ export async function processNextPrintJob(
     const row = database.prepare("SELECT * FROM print_jobs WHERE status = 'queued' ORDER BY created_at, rowid LIMIT 1").get() as Record<string, unknown> | undefined;
     if (!row) return null;
     job = mapJob(row);
-    database.prepare("UPDATE print_jobs SET status = 'printing', attempts = attempts + 1, updated_at = datetime('now') WHERE id = ? AND status = 'queued'").run(job.id);
+    const claimed = database.prepare("UPDATE print_jobs SET status = 'printing', attempts = attempts + 1, updated_at = datetime('now') WHERE id = ? AND status = 'queued'").run(job.id).changes;
+    if (claimed === 0) return null;
   } finally { database.close(); }
   if (!job) return null;
 
@@ -198,9 +199,15 @@ export async function processNextPrintJob(
     const profile = (job.profileId ? getPrinterProfile(userDataPath, job.profileId) : null)
       ?? resolvePrintProfile(userDataPath, job.printerName);
     const resolved = profile ? resolveProfileDetails(profile) : null;
+    const rawSize = resolved ? printSheet(resolved) : pageSizeMicrons(info.width, info.height);
+    // Keep landscape layouts oriented landscape even when the profile paper definition is stored portrait.
+    const isLandscapeLayout = info.width > info.height;
+    const pageSize = isLandscapeLayout && rawSize.widthMicrons < rawSize.heightMicrons
+      ? { widthMicrons: rawSize.heightMicrons, heightMicrons: rawSize.widthMicrons }
+      : rawSize;
     const result = await printer.printImage(info.imagePath, {
       printerName: job.printerName,
-      ...(resolved ? printSheet(resolved) : pageSizeMicrons(info.width, info.height)),
+      ...pageSize,
       ...(profile ? { filter: imageFilter(profile) || undefined, cutMode: profile.cutMode } : {}),
     });
     return finish(result.success ? 'done' : 'failed', result.success ? null : (result.error ?? 'Printer reported a failure').slice(0, MAX_PRINT_ERROR_LENGTH));

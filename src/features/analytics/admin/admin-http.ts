@@ -54,13 +54,17 @@ function readFormBody(request: IncomingMessage): Promise<URLSearchParams | null>
   return new Promise((resolve) => {
     let body = '';
     let size = 0;
+    let oversized = false;
     request.on('data', (chunk: Buffer) => {
       size += chunk.length;
-      if (size > MAX_LOGIN_BODY_BYTES) { request.destroy(); resolve(null); return; }
+      if (size > MAX_LOGIN_BODY_BYTES) {
+        if (!oversized) { oversized = true; resolve(null); }
+        return;
+      }
       body += chunk.toString('utf8');
     });
-    request.on('end', () => resolve(new URLSearchParams(body)));
-    request.on('error', () => resolve(null));
+    request.on('end', () => { if (!oversized) resolve(new URLSearchParams(body)); });
+    request.on('error', () => { if (!oversized) resolve(null); });
   });
 }
 

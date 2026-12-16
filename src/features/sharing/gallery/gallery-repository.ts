@@ -63,7 +63,8 @@ export function listGallerySessions(userDataPath: string, eventId: string, limit
       WHERE s.event_id = ? AND s.status = 'completed' ORDER BY sl.slot_number`).all(eventId) as Array<{ sessionId: string; id: string; slotNumber: number }>;
     const outputs = database.prepare(`SELECT o.session_id AS sessionId, o.id
       FROM outputs o JOIN sessions s ON s.id = o.session_id
-      WHERE s.event_id = ? AND s.status = 'completed' AND o.kind LIKE 'finished-%'`).all(eventId) as Array<{ sessionId: string; id: string }>;
+      WHERE s.event_id = ? AND s.status = 'completed' AND o.kind LIKE 'finished-%'
+      ORDER BY o.created_at DESC, o.rowid DESC`).all(eventId) as Array<{ sessionId: string; id: string }>;
     const photosBySession = new Map<string, Array<{ id: string; slotNumber: number }>>();
     for (const photo of photos) {
       const list = photosBySession.get(photo.sessionId);
@@ -108,7 +109,7 @@ export function galleryPhotoPaths(userDataPath: string, eventId: string, photoId
   try {
     const row = database.prepare(`SELECT p.original_path AS originalPath, p.download_path AS downloadPath
       FROM photos p JOIN slots sl ON sl.id = p.slot_id JOIN sessions s ON s.id = sl.session_id
-      WHERE p.id = ? AND s.event_id = ? AND p.photo_state = 'current' LIMIT 1`).get(photoId, eventId) as { originalPath: string; downloadPath: string | null } | undefined;
+      WHERE p.id = ? AND s.event_id = ? AND s.status = 'completed' AND p.photo_state = 'current' LIMIT 1`).get(photoId, eventId) as { originalPath: string; downloadPath: string | null } | undefined;
     return row ?? null;
   } finally { database.close(); }
 }

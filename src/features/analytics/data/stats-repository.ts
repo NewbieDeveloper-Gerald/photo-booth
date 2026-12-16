@@ -56,6 +56,7 @@ export function recordDownloadEvent(databasePath: string, sessionId: unknown, ki
   // the file directly rather than going through openDatabase(userDataPath).
   const database = new Database(databasePath);
   try {
+    database.pragma('busy_timeout = 5000');
     const session = database.prepare('SELECT event_id FROM sessions WHERE id = ?').get(sessionId) as { event_id: string } | undefined;
     if (!session) return;
     database.prepare('INSERT INTO download_events (id, session_id, event_id, kind) VALUES (lower(hex(randomblob(16))), ?, ?, ?)')

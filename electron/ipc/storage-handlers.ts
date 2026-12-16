@@ -6,10 +6,12 @@ import { exportEventFolder } from '../../src/features/events/node.js';
 import { BYTES_PER_GIGABYTE, MAX_DISK_WARNING_GB } from '../../src/shared/constants/limits.js';
 import type { IpcContext } from './context.js';
 
-export function registerStorageHandlers({ userDataPath }: IpcContext): void {
+export function registerStorageHandlers({ userDataPath, getMainWindow }: IpcContext): void {
   ipcMain.handle('session:exportEvent', async (_event, eventId: unknown) => {
     if (typeof eventId !== 'string') throw new Error('Invalid event');
-    const selection = await dialog.showOpenDialog({ properties: ['openDirectory', 'createDirectory'] });
+    const parent = getMainWindow();
+    const options: Electron.OpenDialogOptions = { properties: ['openDirectory', 'createDirectory'] };
+    const selection = parent && !parent.isDestroyed() ? await dialog.showOpenDialog(parent, options) : await dialog.showOpenDialog(options);
     if (selection.canceled || !selection.filePaths[0]) return null;
     return exportEventFolder(userDataPath, eventId, selection.filePaths[0]);
   });
@@ -18,7 +20,12 @@ export function registerStorageHandlers({ userDataPath }: IpcContext): void {
       throw new Error('Invalid disk warning threshold');
     }
     const { photosDirectory } = getConfiguredStoragePaths(userDataPath);
-    const stats = fs.statfsSync(photosDirectory);
+    let stats: fs.StatsFs;
+    try {
+      stats = fs.statfsSync(photosDirectory);
+    } catch {
+      throw new Error('The photo storage folder is unavailable. Check that the drive is connected.');
+    }
     const freeBytes = Number(stats.bavail) * Number(stats.bsize);
     if (!isBelowDiskWarningThreshold(freeBytes, thresholdGB)) return true;
     const options = {
@@ -26,8 +33,8 @@ export function registerStorageHandlers({ userDataPath }: IpcContext): void {
       message: `Only ${(freeBytes / BYTES_PER_GIGABYTE).toFixed(2)} GB is free on the photo drive.`,
       detail: `The warning threshold is ${thresholdGB} GB. Continue only if you have enough room for this session.`,
     };
-    const focusedWindow = BrowserWindow.getFocusedWindow();
-    const response = focusedWindow ? await dialog.showMessageBox(focusedWindow, options) : await dialog.showMessageBox(options);
+    const parent = BrowserWindow.getFocusedWindow() ?? getMainWindow();
+    const response = parent && !parent.isDestroyed() ? await dialog.showMessageBox(parent, options) : await dialog.showMessageBox(options);
     return response.response === 0;
   });
 }

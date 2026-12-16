@@ -58,7 +58,7 @@ describe('USB screen link (F22 extension)', () => {
     const service = createUsbLinkService({ run, getToken: () => TOKEN });
     const status = await service.connect();
     expect(status).toMatchObject({ device: 'R58M12345', portForwarded: true, url: URL, reason: null });
-    expect(run.calls).toContainEqual(['reverse', 'tcp:47626', 'tcp:47626']);
+    expect(run.calls).toContainEqual(['-s', 'R58M12345', 'reverse', 'tcp:47626', 'tcp:47626']);
     expect(run.calls).toContainEqual(['-s', 'R58M12345', 'shell', 'am', 'start', '-a', 'android.intent.action.VIEW',
       '-n', 'ph.photobooth.screen/ph.photobooth.screen.MainActivity', '-d', URL]);
   });
@@ -94,7 +94,7 @@ describe('USB screen link (F22 extension)', () => {
     const run = fakeAdb({ forwarded: mapped });
     const service = createUsbLinkService({ run, getToken: () => TOKEN });
     await service.disconnect();
-    expect(run.calls).toContainEqual(['reverse', '--remove', 'tcp:47626']);
+    expect(run.calls).toContainEqual(['-s', 'R58M12345', 'reverse', '--remove', 'tcp:47626']);
   });
 
   it('does nothing but report when there is no device to unmap', async () => {

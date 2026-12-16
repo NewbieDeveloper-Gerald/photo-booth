@@ -23,16 +23,19 @@ export async function startRemoteGuestService(options: {
   userDataPath: string;
   onClientsChanged?: (clients: number) => void;
 }): Promise<RemoteGuestService | null> {
-  const lan = pickLanAddress(os.networkInterfaces());
   let token = ensureRemoteToken(options.userDataPath);
   let server: RemoteServer | null = null;
   let listenersBound = new Set<Parameters<RemoteHub['onCommand']>[0]>();
   const enabled = (): boolean => readRemoteEnabled(options.userDataPath);
-  const info = (): RemoteServerInfo => ({
-    enabled: enabled(),
-    url: lan ? remoteGuestUrl(lan, REMOTE_GUEST_PORT, token) : null,
-    clients: server?.clientCount() ?? 0,
-  });
+  const info = (): RemoteServerInfo => {
+    // Re-read LAN interfaces dynamically so Wi-Fi reconnections or DHCP changes are reflected without restarting.
+    const lan = server ? pickLanAddress(os.networkInterfaces()) : null;
+    return {
+      enabled: enabled(),
+      url: lan ? remoteGuestUrl(lan, REMOTE_GUEST_PORT, token) : null,
+      clients: server?.clientCount() ?? 0,
+    };
+  };
 
   const start = async (): Promise<RemoteServer | null> => {
     try {
@@ -61,12 +64,17 @@ export async function startRemoteGuestService(options: {
     pushFrame: (jpeg) => server?.pushFrame(jpeg),
     onCommand,
     clientCount: () => server?.clientCount() ?? 0,
+    disconnectAll: () => server?.disconnectAll?.(),
     close: async () => { await server?.close(); },
   };
   return {
     hub,
     info,
-    setEnabled: (next) => { setRemoteEnabled(options.userDataPath, next); return info(); },
+    setEnabled: (next) => {
+      setRemoteEnabled(options.userDataPath, next);
+      if (!next) server?.disconnectAll?.();
+      return info();
+    },
     rotateLink: async () => {
       await server?.close();
       token = rotateRemoteToken(options.userDataPath);

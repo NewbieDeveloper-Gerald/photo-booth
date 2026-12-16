@@ -67,7 +67,14 @@ export function EventSetupCard(props: EventSetupCardProps): React.JSX.Element {
       {eventDraft && <div className="event-form-grid">
         <label>Event name<input aria-label="Event name" maxLength={80} value={eventDraft.name} onChange={(e) => props.onDraftChange({ ...eventDraft, name: e.target.value })} /></label>
         <label>Event date<input aria-label="Event date" type="date" value={eventDraft.eventDate ?? ''} onChange={(e) => props.onDraftChange({ ...eventDraft, eventDate: e.target.value || null })} /></label>
-        <label>Photo count<select aria-label="Event photo count" value={eventDraft.shots} onChange={(e) => props.onDraftChange({ ...eventDraft, shots: Number(e.target.value), defaultLayoutId: defaultLayoutIdForShots(Number(e.target.value)) })}>{[1, 2, 3, 4, 5, 6].map((shots) => <option key={shots} value={shots}>{shots} {shots === 1 ? 'photo' : 'photos'}</option>)}</select></label>
+        <label>Photo count<select aria-label="Event photo count" value={eventDraft.shots} onChange={(e) => {
+          const nextShots = Number(e.target.value);
+          const nextDefault = defaultLayoutIdForShots(nextShots);
+          const nextOffered = eventDraft.offeredLayoutIds.includes(nextDefault)
+            ? eventDraft.offeredLayoutIds
+            : [nextDefault, ...eventDraft.offeredLayoutIds.filter((id) => id !== nextDefault)].slice(0, 12);
+          props.onDraftChange({ ...eventDraft, shots: nextShots, defaultLayoutId: nextDefault, offeredLayoutIds: nextOffered });
+        }}>{[1, 2, 3, 4, 5, 6].map((shots) => <option key={shots} value={shots}>{shots} {shots === 1 ? 'photo' : 'photos'}</option>)}</select></label>
         <label>QR link expires after (days)<input aria-label="QR link expiry days" type="number" min={1} max={365} value={eventDraft.expiryDays} onChange={(e) => props.onDraftChange({ ...eventDraft, expiryDays: Number(e.target.value) })} /></label>
         <label className="attract-toggle"><input aria-label="Let guests receive the link by email or SMS" type="checkbox" checked={eventDraft.sendLinkEnabled} onChange={(e) => props.onDraftChange({ ...eventDraft, sendLinkEnabled: e.target.checked })} /> <span>Let guests receive the link by email or SMS</span></label>
         <p className="gallery-hint">{eventDraft.sendLinkEnabled ? 'The finished screen offers email and SMS next to the QR code. Addresses are never stored.' : 'Guests can only scan the QR code; nothing is sent.'}</p>
@@ -93,7 +100,7 @@ export function EventSetupCard(props: EventSetupCardProps): React.JSX.Element {
           </div>
           <label>Gallery password<input aria-label="Gallery password" type="password" maxLength={64} autoComplete="new-password" placeholder={eventDraft.galleryPasswordSet ? 'Type to replace the password' : 'Optional, 4 to 64 characters'} value={props.galleryPasswordDraft} onChange={(e) => props.onGalleryPasswordChange(e.target.value)} /></label>
           <div className="gallery-actions">
-            <button type="button" className="secondary-button" onClick={props.onShowGalleryLink} disabled={!event || !hasDesktopBridge}>Show gallery link</button>
+            <button type="button" className="secondary-button" onClick={props.onShowGalleryLink} disabled={!eventDraft.id || !event || !hasDesktopBridge}>Show gallery link</button>
             {eventDraft.galleryPasswordSet && <button type="button" className="secondary-button" onClick={props.onRemoveGalleryPassword} disabled={!eventDraft.id}>Remove gallery password</button>}
           </div>
           {props.galleryLink && <input aria-label="Gallery link" readOnly value={props.galleryLink} onFocus={(e) => e.currentTarget.select()} />}
@@ -116,7 +123,7 @@ export function EventSetupCard(props: EventSetupCardProps): React.JSX.Element {
             <button type="button" className="secondary-button" onClick={props.onPreviewAttract} disabled={!event || props.busy || hasUnfinishedSessions}>Preview attract screen</button>
           </div>
           <label>Wait before showing it (seconds)<input aria-label="Attract screen idle seconds" type="number" min={MIN_ATTRACT_IDLE_SECONDS} max={MAX_ATTRACT_IDLE_SECONDS} value={eventDraft.attractIdleSeconds} disabled={!eventDraft.attractEnabled} onChange={(e) => props.onDraftChange({ ...eventDraft, attractIdleSeconds: Number(e.target.value) })} /></label>
-          <AttractMediaField media={props.attractMedia} busy={props.busy} disabled={hasUnfinishedSessions || !event} onAdd={props.onAddAttractMedia} onRemove={props.onRemoveAttractMedia} />
+          <AttractMediaField media={eventDraft.id ? props.attractMedia : []} busy={props.busy} disabled={hasUnfinishedSessions || !eventDraft.id || !event} onAdd={props.onAddAttractMedia} onRemove={props.onRemoveAttractMedia} />
         </div>
         <GuestLayoutField templates={props.templates} defaultLayoutId={eventDraft.defaultLayoutId} offeredLayoutIds={eventDraft.offeredLayoutIds} onChange={(offeredLayoutIds) => props.onDraftChange({ ...eventDraft, offeredLayoutIds })} />
         <div className="event-logo-field">{eventLogoDataUrl ? <img src={eventLogoDataUrl} alt="Selected event logo preview" /> : <span>No logo selected</span>}<button type="button" className="secondary-button" onClick={props.onChooseEventLogo} disabled={hasUnfinishedSessions}>Choose PNG/JPEG logo</button><small>Files are copied locally; limit 5 MB.</small></div>

@@ -62,19 +62,26 @@ export class EdsdkCameraDevice implements CameraDevice {
     return this.bridge.list().catch(() => []);
   }
 
+  private activeSink: ReturnType<FrameStreamFactory> | null = null;
+
   async startPreview(deviceId: string, resolution: CameraResolution): Promise<MediaStream> {
     if (!isEdsdkDeviceId(deviceId)) throw new EdsdkCameraError('That camera is not the EDSDK camera.');
+    this.activeSink?.close();
     const sink = this.createFrameStream(resolution);
+    this.activeSink = sink;
     try {
       await this.bridge.startLiveView(deviceId, (jpeg) => { void sink.push(jpeg).catch(() => undefined); }, (message) => this.onLiveViewError(message));
     } catch (error) {
       sink.close();
+      if (this.activeSink === sink) this.activeSink = null;
       throw new EdsdkCameraError(error instanceof Error ? error.message : 'The camera could not start its live view.');
     }
     return sink.stream;
   }
 
   stopPreview(stream: MediaStream | null): void {
+    this.activeSink?.close();
+    this.activeSink = null;
     stream?.getTracks().forEach((track) => track.stop());
     void this.bridge.stopLiveView().catch(() => undefined);
   }

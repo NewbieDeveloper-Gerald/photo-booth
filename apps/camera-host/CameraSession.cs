@@ -14,7 +14,6 @@ public sealed class CameraSession : IDisposable
 {
     private readonly ICameraProvider provider;
     private readonly StdioChannel channel;
-    private readonly JsonSerializerOptions json = StdioChannel.SerializerOptions;
 
     public CameraSession(ICameraProvider provider, StdioChannel channel)
     {
@@ -132,7 +131,7 @@ public sealed class CameraSession : IDisposable
 
     private static int RequiredIndex(JsonElement parameters)
     {
-        if (!parameters.TryGetProperty("index", out var value) || value.ValueKind != JsonValueKind.Number)
+        if (parameters.ValueKind != JsonValueKind.Object || !parameters.TryGetProperty("index", out var value) || value.ValueKind != JsonValueKind.Number)
         {
             throw new CameraHostException("host.badRequest", "The request is missing the camera index.");
         }

@@ -52,7 +52,7 @@ export function renderUnavailablePage(page: UnavailablePage): string {
   const accent = hexColorOrDefault(page.accentColor, '#f4f0ec');
   const isExpired = page.reason === 'expired';
   const title = isExpired ? 'This link has expired' : 'This link is not valid';
-  const eventName = page.eventName?.trim() ? escapeHtml(page.eventName.trim()) : 'this event';
+  const eventName = page.eventName?.trim() || 'this event';
   const message = isExpired
     ? `The photos from ${eventName} were available for the event's sharing period and have now been deleted from the booth.`
     : 'Check that you scanned the whole QR code, or ask the organiser for a fresh link.';
@@ -94,9 +94,9 @@ export function renderGalleryPage(gallery: GalleryPage): string {
   const params=new URLSearchParams(); function photoUrl(id){params.set('grant',grant);return '/api/v1/gallery/'+encodeURIComponent(token)+'/photo/'+encodeURIComponent(id)+'?'+params.toString()}
   async function load(){sessions.textContent='Loading the gallery…'; const headers=grant?{'x-gallery-grant':grant}:{};
     let response; try{response=await fetch('/api/v1/gallery/'+encodeURIComponent(token),{headers,cache:'no-store'})}catch{showError('Could not reach the booth. Try again in a moment.');return}
-    if(response.status===401){sessions.textContent='';passwordBox.classList.remove('hidden');return}
+    if(response.status===401){sessions.textContent='';passwordBox.hidden=false;passwordBox.classList.remove('hidden');return}
     if(!response.ok){showError(response.status===404?'This gallery link is not valid.':'Could not load the gallery.');return}
-    passwordBox.classList.add('hidden'); const data=await response.json(); document.getElementById('title').textContent=data.eventName+' gallery';
+    passwordBox.hidden=true;passwordBox.classList.add('hidden'); const data=await response.json(); document.getElementById('title').textContent=data.eventName+' gallery';
     sessions.textContent='';
     if(!data.sessions.length){showError('No photos are in this gallery yet.');return}
     for(const session of data.sessions){const card=document.createElement('section');card.className='card session';const heading=document.createElement('h2');heading.textContent=session.label;card.append(heading);

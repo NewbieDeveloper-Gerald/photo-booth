@@ -15,12 +15,12 @@ must stay identical. Change one, change the other, and run the tests.
 
 Canon does not allow redistributing the EDSDK, so it is **supplied by the operator**:
 
-1. Copy `EdsSDK64.dll`, `EdsImage64.dll` (and `EdsSDK.dll`'s licence files) from the Canon EDSDK
-   into `src` of your SDK package.
+1. Copy `EDSDK.dll`, `EdsImage.dll` (and Canon's licence files) from the 64-bit Canon EDSDK
+   package (`EDSDK_64/Dll/`).
 2. Build on a Windows machine with the .NET 8 SDK:
 
    ```powershell
-   dotnet publish native/camera-host -c Release -r win-x64 --self-contained false -o native/camera-host/bin
+   dotnet publish apps/camera-host -c Release -r win-x64 --self-contained false -o apps/camera-host/bin
    ```
 
 3. Either copy the publish output next to the app (the installer puts it in
@@ -30,7 +30,7 @@ Canon does not allow redistributing the EDSDK, so it is **supplied by the operat
    $env:PHOTOBOOTH_CAMERA_HOST = "C:\path\to\Boothwright.CameraHost.exe"
    ```
 
-The host loads `EdsSDK64.dll` from its own folder. Put the Canon DLLs next to
+The host loads `EDSDK.dll` from its own folder. Put the Canon DLLs next to
 `Boothwright.CameraHost.exe` — that is the one layout that always works, and the one the installer
 copies.
 

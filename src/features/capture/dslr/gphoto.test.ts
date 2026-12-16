@@ -36,6 +36,9 @@ describe('gphoto2 helper commands (F26)', () => {
   it('cuts the JPEG out of the helper chatter around it', () => {
     const stdout = jpeg(0x2a, 0xff, 0xd8, 0x01, 0x02, 0xff, 0xd9, 0x00, 0xff, 0xd9);
     expect(Array.from(extractJpeg(stdout))).toEqual([0xff, 0xd8, 0x01, 0x02, 0xff, 0xd9]);
+    // Embedded EXIF APP1 thumbnail containing its own SOI/EOI must not truncate the main photo.
+    const withExifThumb = jpeg(0xff, 0xd8, 0xff, 0xe1, 0x00, 0x08, 0xff, 0xd8, 0xaa, 0xbb, 0xff, 0xd9, 0xff, 0xda, 0x01, 0x02, 0xff, 0xd9);
+    expect(Array.from(extractJpeg(withExifThumb))).toEqual(Array.from(withExifThumb));
     expect(() => extractJpeg(jpeg(1, 2, 3))).toThrow('The camera did not return a photo');
     expect(() => extractJpeg(jpeg(0xff, 0xd8, 1, 2))).toThrow('The camera did not return a photo');
   });

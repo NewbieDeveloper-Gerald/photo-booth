@@ -24,8 +24,10 @@ describe('shared validation', () => {
   it('treats inside and overlapping paths correctly for both separators', () => {
     expect(isInsidePath('/booth/photos', '/booth/photos/event/1.jpg')).toBe(true);
     expect(isInsidePath('/booth/photos', '/booth/photosx/1.jpg')).toBe(false);
-    expect(isInsidePath('C:\\booth\\photos', 'C:\\booth\\photos\\1.jpg', '\\')).toBe(true);
+    expect(isInsidePath('C:\\booth\\photos', 'c:\\Booth\\Photos\\1.jpg', '\\')).toBe(true);
+    expect(isInsidePath('C:\\', 'C:\\photos\\1.jpg', '\\')).toBe(true);
     expect(isOverlappingPath('/booth/photos', '/booth/photos/event')).toBe(true);
+    expect(isOverlappingPath('C:\\booth\\photos', 'c:\\booth\\photos\\event', '\\')).toBe(true);
     expect(isOverlappingPath('/booth/photos', '/booth/backup')).toBe(false);
   });
 

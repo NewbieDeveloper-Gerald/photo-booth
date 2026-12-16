@@ -25,10 +25,11 @@ export function formatDuration(seconds: number | null): string {
   return minutes > 0 ? `${minutes}m ${String(rest).padStart(2, '0')}s` : `${rest}s`;
 }
 
-/** RFC 4180 quoting: a cell with a comma, a quote or a newline is wrapped and its quotes doubled. */
+/** RFC 4180 quoting with spreadsheet formula-prefix neutralization for untrusted string cells. */
 export function csvCell(value: string | number | null): string {
   if (value === null) return '';
-  const text = String(value);
+  const raw = String(value);
+  const text = typeof value === 'string' && /^[=+\-@]/.test(raw) ? `'${raw}` : raw;
   return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 

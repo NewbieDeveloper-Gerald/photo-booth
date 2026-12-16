@@ -27,6 +27,7 @@ export function templateToBooth(document: TemplateDocument, footerText: string |
       y: (element.y / heightPx) * 100,
       width: (element.width / widthPx) * 100,
       height: (element.height / heightPx) * 100,
+      slotNumber: element.slotNumber,
     })),
   };
 }

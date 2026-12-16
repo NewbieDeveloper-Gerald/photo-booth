@@ -22,8 +22,10 @@ public sealed class StdioChannel(Stream input, Stream output) : IDisposable
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
     };
 
+    private const int MaxFrameBytes = 16 * 1024 * 1024;
     private readonly object writeLock = new();
-    private readonly byte[] header = new byte[5];
+    private readonly byte[] writeHeader = new byte[5];
+    private readonly byte[] readHeader = new byte[5];
 
     public static JsonSerializerOptions SerializerOptions => JsonOptions;
 
@@ -33,12 +35,12 @@ public sealed class StdioChannel(Stream input, Stream output) : IDisposable
         var length = payload.Length + 1;
         lock (writeLock)
         {
-            header[0] = (byte)(length >> 24);
-            header[1] = (byte)(length >> 16);
-            header[2] = (byte)(length >> 8);
-            header[3] = (byte)length;
-            header[4] = kind;
-            output.Write(header, 0, header.Length);
+            writeHeader[0] = (byte)(length >> 24);
+            writeHeader[1] = (byte)(length >> 16);
+            writeHeader[2] = (byte)(length >> 8);
+            writeHeader[3] = (byte)length;
+            writeHeader[4] = kind;
+            output.Write(writeHeader, 0, writeHeader.Length);
             output.Write(payload);
             output.Flush();
         }
@@ -56,12 +58,12 @@ public sealed class StdioChannel(Stream input, Stream output) : IDisposable
     {
         kind = 0;
         payload = [];
-        if (!ReadExactly(header, 5)) return false;
+        if (!ReadExactly(readHeader, 5)) return false;
 
-        var length = (header[0] << 24) | (header[1] << 16) | (header[2] << 8) | header[3];
-        if (length < 1) throw new CameraHostException("protocol.length", "The booth sent a message with no kind byte.");
+        var length = (readHeader[0] << 24) | (readHeader[1] << 16) | (readHeader[2] << 8) | readHeader[3];
+        if (length < 1 || length > MaxFrameBytes) throw new CameraHostException("protocol.length", "The booth sent an invalid frame length.");
 
-        kind = header[4];
+        kind = readHeader[4];
         payload = new byte[length - 1];
         if (payload.Length > 0 && !ReadExactly(payload, payload.Length)) return false;
         return true;

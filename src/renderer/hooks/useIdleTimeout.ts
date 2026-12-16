@@ -20,6 +20,7 @@ export function useIdleTimeout({ timeoutMs, enabled, onIdle }: IdleTimeoutOption
   const [lastActivity, setLastActivity] = useState(() => Date.now());
   const onIdleRef = useRef(onIdle);
   onIdleRef.current = onIdle;
+  const wasEnabled = useRef(enabled);
 
   const resetActivity = useCallback(() => setLastActivity(Date.now()), []);
 
@@ -33,8 +34,12 @@ export function useIdleTimeout({ timeoutMs, enabled, onIdle }: IdleTimeoutOption
   }, [resetActivity]);
 
   useEffect(() => {
+    const justEnabled = enabled && !wasEnabled.current;
+    wasEnabled.current = enabled;
     if (!enabled) return undefined;
-    const remaining = Math.max(0, timeoutMs - (Date.now() - lastActivity));
+    const base = justEnabled ? Date.now() : lastActivity;
+    if (justEnabled) setLastActivity(base);
+    const remaining = Math.max(0, timeoutMs - (Date.now() - base));
     const timer = window.setTimeout(() => onIdleRef.current(), remaining);
     return () => window.clearTimeout(timer);
   }, [enabled, lastActivity, timeoutMs]);

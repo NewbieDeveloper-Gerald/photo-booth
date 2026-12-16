@@ -31,21 +31,31 @@ function assertFrame(frame: GifFrame, width: number, height: number): void {
   if (frame.rgba.length !== width * height * 4) throw new Error('Every GIF frame must match the animation size');
 }
 
-/** Index 0 is reserved for transparency; 1..255 use 3-3-2 bits of the pixel. */
+const CUBE_STEPS = 6;
+const CUBE_LEVELS = [0, 51, 102, 153, 204, 255] as const;
+
+/** Index 0 is reserved for transparency; 1..216 form a 6×6×6 RGB cube with exact black and white. */
 export function paletteIndex(red: number, green: number, blue: number, alpha = 255): number {
   if (alpha < 128) return 0;
-  const index = 1 + (((red >> 5) & 0x07) << 5) + (((green >> 5) & 0x07) << 2) + ((blue >> 6) & 0x03);
-  return Math.min(255, index);
+  const r = Math.min(CUBE_STEPS - 1, Math.max(0, Math.round((red * (CUBE_STEPS - 1)) / 255)));
+  const g = Math.min(CUBE_STEPS - 1, Math.max(0, Math.round((green * (CUBE_STEPS - 1)) / 255)));
+  const b = Math.min(CUBE_STEPS - 1, Math.max(0, Math.round((blue * (CUBE_STEPS - 1)) / 255)));
+  return 1 + r * 36 + g * 6 + b;
 }
 
 /** The palette the encoder writes, in the same index order, so a decoder or a test can check it. */
 export function colorTable(): Uint8Array {
   const table = new Uint8Array(768);
-  for (let index = 0; index < 256; index += 1) {
-    const value = index === 0 ? 0 : index - 1;
-    table[index * 3] = (((value >> 5) & 0x07) * 255 + 3) >> 3;
-    table[index * 3 + 1] = (((value >> 2) & 0x07) * 255 + 3) >> 3;
-    table[index * 3 + 2] = ((value & 0x03) * 255 + 1) >> 2;
+  let index = 1;
+  for (let r = 0; r < CUBE_STEPS; r += 1) {
+    for (let g = 0; g < CUBE_STEPS; g += 1) {
+      for (let b = 0; b < CUBE_STEPS; b += 1) {
+        table[index * 3] = CUBE_LEVELS[r]!;
+        table[index * 3 + 1] = CUBE_LEVELS[g]!;
+        table[index * 3 + 2] = CUBE_LEVELS[b]!;
+        index += 1;
+      }
+    }
   }
   return table;
 }
@@ -59,11 +69,29 @@ function indexedFrame(frame: GifFrame): Uint8Array {
   return pixels;
 }
 
+function concatBytes(parts: Uint8Array[]): Uint8Array {
+  let total = 0;
+  for (const part of parts) total += part.length;
+  const result = new Uint8Array(total);
+  let offset = 0;
+  for (const part of parts) {
+    result.set(part, offset);
+    offset += part.length;
+  }
+  return result;
+}
+
+function ascii(text: string): Uint8Array {
+  const bytes = new Uint8Array(text.length);
+  for (let index = 0; index < text.length; index += 1) bytes[index] = text.charCodeAt(index) & 0xff;
+  return bytes;
+}
+
 /**
  * GIF's LZW: variable code width, a clear code, an end code, and codes packed least
  * significant bit first into 255-byte sub-blocks.
  */
-function lzwCompress(pixels: Uint8Array): Buffer {
+function lzwCompress(pixels: Uint8Array): Uint8Array {
   const out: number[] = [];
   let bitBuffer = 0;
   let bitCount = 0;
@@ -108,20 +136,21 @@ function lzwCompress(pixels: Uint8Array): Buffer {
   flush(END_CODE, codeWidth);
   if (bitCount > 0) out.push(bitBuffer & 0xff);
 
-  const blocks: Buffer[] = [];
+  const blocks: Uint8Array[] = [];
   for (let offset = 0; offset < out.length; offset += 255) {
     const chunk = out.slice(offset, offset + 255);
-    blocks.push(Buffer.from([chunk.length, ...chunk]));
+    const block = new Uint8Array(chunk.length + 1);
+    block[0] = chunk.length;
+    block.set(chunk, 1);
+    blocks.push(block);
   }
-  blocks.push(Buffer.from([0]));
-  return Buffer.concat(blocks);
+  blocks.push(Uint8Array.of(0));
+  return concatBytes(blocks);
 }
 
 /** GIF stores every multi-byte number little-endian. */
-function u16(value: number): Buffer {
-  const buffer = Buffer.alloc(2);
-  buffer.writeUInt16LE(value & 0xffff, 0);
-  return buffer;
+function u16(value: number): Uint8Array {
+  return Uint8Array.of(value & 0xff, (value >> 8) & 0xff);
 }
 
 /**
@@ -129,35 +158,35 @@ function u16(value: number): Buffer {
  * block per frame with a 4/100 s delay. Every frame is drawn over the previous one, which is
  * why a poster of opaque photos needs no local palettes or disposal tricks.
  */
-export function encodeGif(frames: GifFrame[], options: GifOptions): Buffer {
+export function encodeGif(frames: GifFrame[], options: GifOptions): Uint8Array {
   const { width, height, delayCs, loop = 0 } = options;
   if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1 || width > 65_535 || height > 65_535) throw new Error('Invalid GIF size');
   if (!Number.isInteger(delayCs) || delayCs < 0 || delayCs > 65_535) throw new Error('Invalid GIF frame delay');
   if (frames.length === 0) throw new Error('A GIF needs at least one frame');
   for (const frame of frames) assertFrame(frame, width, height);
 
-  const header = Buffer.concat([
-    Buffer.from('GIF89a', 'latin1'),
+  const header = concatBytes([
+    ascii('GIF89a'),
     u16(width), u16(height),
     // Global palette, 8-bit colour resolution, 256 entries (2^(7+1)).
-    Buffer.from([0xf7, 0x00, 0x00]),
-    Buffer.from(colorTable()),
+    Uint8Array.of(0xf7, 0x00, 0x00),
+    colorTable(),
     // NETSCAPE2.0: loop forever by default so the loop plays on every phone.
-    Buffer.from([0x21, 0xff, 0x0b]),
-    Buffer.from('NETSCAPE2.0', 'latin1'),
-    Buffer.from([0x03, 0x01]), u16(loop), Buffer.from([0x00]),
+    Uint8Array.of(0x21, 0xff, 0x0b),
+    ascii('NETSCAPE2.0'),
+    Uint8Array.of(0x03, 0x01), u16(loop), Uint8Array.of(0x00),
   ]);
 
-  const body: Buffer[] = [];
+  const body: Uint8Array[] = [];
   for (const frame of frames) {
     body.push(
       // Graphic control: keep the frame in place (disposal 1), index 0 transparent, then the delay.
-      Buffer.from([0x21, 0xf9, 0x04, 0x05]), u16(delayCs), Buffer.from([0x00, 0x00]),
+      Uint8Array.of(0x21, 0xf9, 0x04, 0x05), u16(delayCs), Uint8Array.of(0x00, 0x00),
       // Image descriptor: full frame, no local colour table, not interlaced.
-      Buffer.from([0x2c]), u16(0), u16(0), u16(width), u16(height), Buffer.from([0x00]),
-      Buffer.from([MIN_CODE_SIZE]),
+      Uint8Array.of(0x2c), u16(0), u16(0), u16(width), u16(height), Uint8Array.of(0x00),
+      Uint8Array.of(MIN_CODE_SIZE),
       lzwCompress(indexedFrame(frame)),
     );
   }
-  return Buffer.concat([header, ...body, Buffer.from([0x3b])]);
+  return concatBytes([header, ...body, Uint8Array.of(0x3b)]);
 }

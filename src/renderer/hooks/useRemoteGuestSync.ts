@@ -99,8 +99,12 @@ export function useRemoteGuestSync({ view, videoRef, onCommand, onEnabledRefresh
     const bridge = window.photobooth;
     if (!bridge) return;
     setRemoteError('');
-    try { setRemoteInfo(await bridge.rotateRemoteLink()); }
-    catch (error) { setRemoteError(toErrorMessage(error, 'Could not make a new link.')); }
+    try {
+      setRemoteInfo(await bridge.rotateRemoteLink());
+      // The rotated server starts with view = null; clear cached signature and immediately republish.
+      publishedRef.current = '';
+      void bridge.publishRemoteView(viewRef.current).catch(() => undefined);
+    } catch (error) { setRemoteError(toErrorMessage(error, 'Could not make a new link.')); }
   }, []);
 
   return { remoteInfo, remoteError, remoteQrUrl, handleRemoteToggle, handleRemoteRotateLink };

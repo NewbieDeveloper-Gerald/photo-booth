@@ -167,7 +167,7 @@ The booth can shoot through **one tethered camera model: the Canon EOS 250D (Reb
 
 | Model | Status |
 | --- | --- |
-| Canon EOS 250D | supported and promised — **not yet tested on hardware here**; verify with the 50-session check in `PROGRESS.md` |
+| Canon EOS 250D | supported and promised — **not yet tested on hardware here**; verify with the 50-session check in `docs/PROGRESS.md` |
 | any other PTP camera | untested and unsupported; it may work through the same helper, or may not |
 
 ## Printer profiles (F25)

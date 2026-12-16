@@ -37,9 +37,12 @@ type UseSessionFlowOptions = {
   selectedPrinterName: string;
   pinConfigured: boolean;
   adminLocked: boolean;
+  layoutChoicesCount: number;
+  shareTimerPaused: boolean;
   unfinishedSessions: UnfinishedSession[];
   loadLayoutDocument: (templateId: string) => Promise<TemplateDocument>;
   sendPrintJob: (sessionId: string) => Promise<void>;
+  onResetPrintJobId: () => void;
   refreshUnfinishedSessions: () => Promise<void>;
   refreshUploadQueue: () => Promise<void>;
   setEvent: (event: ActiveEvent) => void;
@@ -65,10 +68,10 @@ export function useSessionFlow(options: UseSessionFlowOptions) {
     camera, selectedCameraId, cameraReady, videoRef, currentStream,
     event, eventLogoDataUrl, selectedLayoutId, selectedFilterId,
     countdownSeconds, diskWarningGB, downloadBaseUrl, selectedPrinterName,
-    pinConfigured, adminLocked, unfinishedSessions,
-    loadLayoutDocument, sendPrintJob, refreshUnfinishedSessions, refreshUploadQueue,
+    pinConfigured, adminLocked, layoutChoicesCount, shareTimerPaused, unfinishedSessions,
+    loadLayoutDocument, sendPrintJob, onResetPrintJobId, refreshUnfinishedSessions, refreshUploadQueue,
     setEvent, setSelectedLayoutId, setStatus, setErrorMessage, setPrintStatus,
-    setQueueWarning, setAdminLocked, setShowUnlock, setConsentOpen,
+    setQueueWarning, setConsentOpen,
     setBoothMenuOpen, setAttractVisible, setGalleryBusy,
   } = options;
 
@@ -77,6 +80,9 @@ export function useSessionFlow(options: UseSessionFlowOptions) {
   const reviewUrls = useRef<string[]>([]);
   const burstFrames = useRef<string[]>([]);
   const watermarkLogo = useRef<HTMLImageElement | null>(null);
+  const adminLockedRef = useRef(adminLocked);
+  adminLockedRef.current = adminLocked;
+  const sessionRunRef = useRef(0);
 
   const [screen, setScreen] = useState<BoothAppScreen>('ready');
   const [sessionId, setSessionId] = useState('');
@@ -158,24 +164,33 @@ export function useSessionFlow(options: UseSessionFlowOptions) {
   }, [clearReviewUrls]);
 
   const abandonForIdle = useCallback(async (activeSessionId: string): Promise<void> => {
+    sessionRunRef.current += 1;
     sequenceCancelled.current = true;
     cancelCountdown.current?.();
     setCountdown(null);
-    try { await window.photobooth?.abandonSession(activeSessionId); }
-    catch { setErrorMessage('Could not complete the backup. The session remains available to resume.'); }
+    if (activeSessionId) {
+      try { await window.photobooth?.abandonSession(activeSessionId); }
+      catch { setErrorMessage('Could not complete the backup. The session remains available to resume.'); }
+    }
     setSessionId('');
     setReviewRecord(null);
-    if (pinConfigured) { setAdminLocked(true); setShowUnlock(false); }
+    setReviewImages([]);
+    setShareUrl('');
+    setShareQrDataUrl('');
+    setShareStatus('');
+    onResetPrintJobId();
     clearReviewUrls();
+    setBoothMenuOpen(false);
     setScreen('ready');
-    setStatus('Session timed out; saved originals were backed up.');
+    setStatus(activeSessionId ? 'Session timed out; saved originals were backed up.' : 'Camera is ready');
     setPhotoPreviewUrl((current) => { if (current) URL.revokeObjectURL(current); return ''; });
     await refreshUnfinishedSessions();
-  }, [clearReviewUrls, pinConfigured, refreshUnfinishedSessions, setAdminLocked, setErrorMessage, setShowUnlock, setStatus]);
+  }, [clearReviewUrls, onResetPrintJobId, refreshUnfinishedSessions, setBoothMenuOpen, setErrorMessage, setStatus]);
 
   const { resetActivity } = useIdleTimeout({
     timeoutMs: SESSION_IDLE_TIMEOUT_MS,
-    enabled: (screen === 'capturing' || screen === 'review') && Boolean(sessionId) && retakeBusySlot === null,
+    enabled: (((screen === 'capturing' || screen === 'review') && Boolean(sessionId))
+      || (adminLocked && (screen === 'template' || screen === 'browse'))) && retakeBusySlot === null,
     onIdle: () => { void abandonForIdle(sessionId); },
   });
 
@@ -224,7 +239,7 @@ export function useSessionFlow(options: UseSessionFlowOptions) {
     }
   };
 
-  const saveAnimationFor = async (activeSessionId: string, kind: AnimatedOutput, photoUrls?: string[]): Promise<void> => {
+  const saveAnimationFor = async (activeSessionId: string, kind: AnimatedOutput, runId: number, photoUrls?: string[]): Promise<void> => {
     const bridge = window.photobooth;
     if (!bridge || kind === 'none') return;
     setAnimationNote('Building the animated extra…');
@@ -237,12 +252,14 @@ export function useSessionFlow(options: UseSessionFlowOptions) {
     const notes: string[] = [];
     let previewed = false;
     for (const job of jobs) {
+      if (sessionRunRef.current !== runId) return;
       try {
         const built = await job.build();
+        if (sessionRunRef.current !== runId) return;
         if (!built) { notes.push(`${job.label} could not be built`); continue; }
         await bridge.saveSessionAnimation(activeSessionId, built.bytes, job.kind);
         notes.push(`${job.label} ready · ${built.frameCount} frames · ${Math.round(built.bytes.length / 1024)} KB`);
-        if (!previewed) {
+        if (!previewed && sessionRunRef.current === runId) {
           previewed = true;
           setAnimationUrl((current) => {
             if (current) URL.revokeObjectURL(current);
@@ -253,7 +270,9 @@ export function useSessionFlow(options: UseSessionFlowOptions) {
         notes.push(`${job.label}: ${toErrorMessage(error, 'could not be saved')}`);
       }
     }
-    setAnimationNote(notes.length ? notes.join(' · ') : 'No animated extra was requested for this event.');
+    if (sessionRunRef.current === runId) {
+      setAnimationNote(notes.length ? notes.join(' · ') : 'No animated extra was requested for this event.');
+    }
   };
 
   const saveBoothThumbnail = async (outputPath: string, blob: Blob): Promise<void> => {
@@ -272,6 +291,9 @@ export function useSessionFlow(options: UseSessionFlowOptions) {
       const template = await loadLayoutDocument(record.layoutId);
       let nextShareUrl = '';
       let qrDataUrl = '';
+      setShareUrl('');
+      setShareQrDataUrl('');
+      onResetPrintJobId();
       if (downloadBaseUrl) {
         try {
           const link = await window.photobooth.createShareLink(activeSessionId);
@@ -280,7 +302,8 @@ export function useSessionFlow(options: UseSessionFlowOptions) {
           setShareQrDataUrl(qrDataUrl);
           setShareStatus(`Link expires ${new Date(link.expiresAt).toLocaleDateString()}`);
         } catch (error) { setShareStatus(toErrorMessage(error, 'QR downloads are not available.')); }
-      } else setShareStatus('Set the public HTTPS download URL on the start screen to enable QR downloads.');
+      } else setShareStatus('Set the public HTTPS download URL in the Sharing tab to enable QR downloads.');
+      const runId = sessionRunRef.current;
       const blob = await renderTemplateLayout(window.photobooth, record, template, {
         eventName: event.name, qrDataUrl: qrDataUrl || undefined,
         branding: { primaryColor: event.primaryColor, accentColor: event.accentColor, thankYouText: event.thankYouText, logoDataUrl: eventLogoDataUrl },
@@ -296,6 +319,7 @@ export function useSessionFlow(options: UseSessionFlowOptions) {
       }
       void window.photobooth.enqueueSessionUploads(activeSessionId).catch(() => setQueueWarning('This session could not be queued for sync. The photos are saved locally.'));
       void refreshUploadQueue();
+      if (sessionRunRef.current !== runId) return;
       setShareUrl(nextShareUrl);
       setFinalOutputUrl((current) => { if (current) URL.revokeObjectURL(current); return URL.createObjectURL(blob); });
       setStatus(`Finished layout saved · ${savedPath}`);
@@ -303,10 +327,10 @@ export function useSessionFlow(options: UseSessionFlowOptions) {
       const autoPrint = decideAutoPrint(event, selectedPrinterName);
       if (autoPrint.shouldPrint) await sendPrintJob(activeSessionId);
       else setPrintStatus(autoPrint.status);
-      await saveAnimationFor(activeSessionId, event.animatedOutput, (imagesOverride ?? reviewImages).map((image) => image.url));
+      await saveAnimationFor(activeSessionId, event.animatedOutput, runId, (imagesOverride ?? reviewImages).map((image) => image.url));
     } catch (error) {
       setErrorMessage(toErrorMessage(error, 'Could not build the finished layout. Your photos are safe.'));
-      if (adminLocked) setScreen('ready');
+      if (adminLockedRef.current) setScreen('ready');
     }
     finally { setBusy(false); }
   };
@@ -328,6 +352,8 @@ export function useSessionFlow(options: UseSessionFlowOptions) {
     setScreen('capturing');
     for (const slotNumber of slots) {
       if (sequenceCancelled.current) return;
+      // Keep multi-shot sessions (e.g. 6 × 10 s) from triggering the idle abandonment timer mid-shoot.
+      resetActivity();
       setCurrentSlot(slotNumber);
       setStatus(`Get ready for photo ${slotNumber} of ${totalSlots}…`);
       if (!await runCountdown()) return;
@@ -355,7 +381,7 @@ export function useSessionFlow(options: UseSessionFlowOptions) {
     resetActivity();
     const { record, images } = await loadReviewSession(activeSessionId);
     await refreshUnfinishedSessions();
-    if (adminLocked) {
+    if (adminLockedRef.current) {
       setScreen('processing');
       setStatus('Building your layout…');
       await handleContinue(record, images);
@@ -365,7 +391,7 @@ export function useSessionFlow(options: UseSessionFlowOptions) {
     }
   };
 
-  const handleStartSession = (): void => {
+  const handleStartSession = (startOptions?: { fromRemote?: boolean }): void => {
     if (!pinConfigured) { setErrorMessage('Set an admin PIN before starting guest sessions.'); return; }
     if (!cameraReady || !window.photobooth) {
       setErrorMessage(!cameraReady ? 'Connect a camera before starting a session.' : 'Start a session in the desktop app.');
@@ -374,13 +400,15 @@ export function useSessionFlow(options: UseSessionFlowOptions) {
     if (unfinishedSessions.length > 0) { setErrorMessage('A session needs the operator. Please ask.'); return; }
     setErrorMessage('');
     setBoothMenuOpen(false);
-    if (adminLocked) setScreen('template');
+    // Remote tablets have no template carousel, and single-layout events skip the picker automatically.
+    if (adminLocked && !startOptions?.fromRemote && layoutChoicesCount > 1) setScreen('template');
     else setConsentOpen(true);
   };
 
   const confirmConsentAndStart = async (): Promise<void> => {
     setConsentOpen(false);
-    if (!cameraReady || !window.photobooth) return;
+    if (!cameraReady || !window.photobooth || unfinishedSessions.length > 0) return;
+    sessionRunRef.current += 1;
     setBusy(true);
     setErrorMessage('');
     setCapturedSlots(new Set());
@@ -522,14 +550,23 @@ export function useSessionFlow(options: UseSessionFlowOptions) {
     } finally { setBusy(false); }
   };
 
-  const returnToReady = useCallback((): void => {
+  const returnToReady = useCallback((statusOverride?: string): void => {
+    sessionRunRef.current += 1;
+    sequenceCancelled.current = true;
+    cancelCountdown.current?.();
+    setCountdown(null);
     setScreen('ready');
     setSessionId('');
     setAnimationUrl((current) => { if (current) URL.revokeObjectURL(current); return ''; });
     setAnimationNote('');
     releaseBurst();
     setReviewRecord(null);
-    if (pinConfigured) { setAdminLocked(true); setShowUnlock(false); }
+    setReviewImages([]);
+    setShareUrl('');
+    setShareQrDataUrl('');
+    setShareStatus('');
+    setPrintStatus('Not printed yet');
+    onResetPrintJobId();
     clearReviewUrls();
     setFinalOutputUrl((current) => { if (current) URL.revokeObjectURL(current); return ''; });
     setPhotoPreviewUrl((current) => { if (current) URL.revokeObjectURL(current); return ''; });
@@ -537,10 +574,10 @@ export function useSessionFlow(options: UseSessionFlowOptions) {
     setBoothMenuOpen(false);
     setShareSecondsLeft(SHARE_SECONDS);
     setGalleryBusy(false);
-    setStatus('Camera is ready');
-    setAttractVisible(Boolean(event?.attractEnabled) && (pinConfigured || adminLocked));
+    setStatus(statusOverride ?? 'Camera is ready');
+    setAttractVisible(Boolean(event?.attractEnabled) && adminLockedRef.current);
     void refreshUnfinishedSessions();
-  }, [adminLocked, clearReviewUrls, event?.attractEnabled, pinConfigured, refreshUnfinishedSessions, releaseBurst, setAdminLocked, setAttractVisible, setBoothMenuOpen, setErrorMessage, setGalleryBusy, setShowUnlock, setStatus]);
+  }, [clearReviewUrls, event?.attractEnabled, onResetPrintJobId, refreshUnfinishedSessions, releaseBurst, setAttractVisible, setBoothMenuOpen, setErrorMessage, setGalleryBusy, setPrintStatus, setStatus]);
 
   const returnToReadyRef = useRef(returnToReady);
   returnToReadyRef.current = returnToReady;
@@ -548,22 +585,26 @@ export function useSessionFlow(options: UseSessionFlowOptions) {
   useEffect(() => {
     if (screen !== 'finished' || !adminLocked) return undefined;
     setShareSecondsLeft(SHARE_SECONDS);
-    const timer = window.setInterval(() => setShareSecondsLeft((left) => Math.max(0, left - 1)), 1000);
-    return () => window.clearInterval(timer);
+    return undefined;
   }, [screen, adminLocked]);
 
   useEffect(() => {
-    if (screen !== 'finished' || !adminLocked || shareSecondsLeft > 0) return;
+    if (screen !== 'finished' || !adminLocked || shareTimerPaused) return undefined;
+    const timer = window.setInterval(() => setShareSecondsLeft((left) => Math.max(0, left - 1)), 1000);
+    return () => window.clearInterval(timer);
+  }, [screen, adminLocked, shareTimerPaused]);
+
+  useEffect(() => {
+    if (screen !== 'finished' || !adminLocked || shareTimerPaused || shareSecondsLeft > 0) return;
     returnToReadyRef.current();
-  }, [screen, adminLocked, shareSecondsLeft]);
+  }, [screen, adminLocked, shareTimerPaused, shareSecondsLeft]);
 
   const handleDeleteSession = async (): Promise<void> => {
     if (!window.photobooth || !sessionId) return;
     try {
       const result = await window.photobooth.deleteSession(sessionId);
       setQueueWarning('');
-      setStatus(`Session deleted · ${result.deletedFiles} files removed`);
-      returnToReady();
+      returnToReady(`Session deleted · ${result.deletedFiles} files removed`);
       await refreshUnfinishedSessions();
     } catch (error) { setErrorMessage(toErrorMessage(error, 'Could not delete the session. Its photos are still on the booth.')); }
   };

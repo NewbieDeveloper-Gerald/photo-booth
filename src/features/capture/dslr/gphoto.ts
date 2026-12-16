@@ -41,12 +41,24 @@ export function parseDetectedCameras(stdout: string): string[] {
 
 /**
  * gphoto2 can print logs around the picture, so the JPEG is cut out by its own markers rather
- * than trusting stdout to be a bare image.
+ * than trusting stdout to be a bare image. Skip length-prefixed header segments (like APP1 EXIF,
+ * which embeds its own thumbnail SOI/EOI) before scanning for the real image EOI (FF D9).
  */
 export function extractJpeg(bytes: Uint8Array): Uint8Array {
   const start = findMarker(bytes, [0xff, 0xd8], 0);
-  const end = start === -1 ? -1 : findMarker(bytes, [0xff, 0xd9], start + 2);
-  if (start === -1 || end === -1) throw new Error('The camera did not return a photo.');
+  if (start === -1) throw new Error('The camera did not return a photo.');
+  let cursor = start + 2;
+  while (cursor + 3 < bytes.length && bytes[cursor] === 0xff) {
+    const marker = bytes[cursor + 1]!;
+    if (marker === 0xd9) return bytes.subarray(start, cursor + 2);
+    if (marker === 0xda) { cursor += 2; break; } // Start of Scan: image entropy data follows
+    if (marker === 0x00 || (marker >= 0xd0 && marker <= 0xd8) || marker === 0x01) { cursor += 2; continue; }
+    const segmentLength = (bytes[cursor + 2]! << 8) | bytes[cursor + 3]!;
+    if (segmentLength < 2 || cursor + 2 + segmentLength > bytes.length) break;
+    cursor += 2 + segmentLength;
+  }
+  const end = findMarker(bytes, [0xff, 0xd9], cursor);
+  if (end === -1) throw new Error('The camera did not return a photo.');
   return bytes.subarray(start, end + 2);
 }
 

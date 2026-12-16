@@ -15,10 +15,11 @@ type TemplateEditorCanvasProps = {
   onSelect: (elementId: string | null) => void;
   onCommit: (next: TemplateDocument) => void;
   images: Map<string, ImageBitmap>;
+  logo?: ImageBitmap | null;
 };
 
 /** The page, drawn at print geometry, with click-to-select, drag-to-move and corner resize. */
-export function TemplateEditorCanvas({ document, selectedId, onSelect, onCommit, images }: TemplateEditorCanvasProps): React.JSX.Element {
+export function TemplateEditorCanvas({ document, selectedId, onSelect, onCommit, images, logo = null }: TemplateEditorCanvasProps): React.JSX.Element {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [draft, setDraft] = useState<TemplateDocument | null>(null);
   const dragRef = useRef<DragState | null>(null);
@@ -41,7 +42,7 @@ export function TemplateEditorCanvas({ document, selectedId, onSelect, onCommit,
     const context = canvas.getContext('2d');
     if (!context) return;
     context.clearRect(0, 0, canvas.width, canvas.height);
-    paintTemplatePreview(context, shown, { images });
+    paintTemplatePreview(context, shown, { images, logo });
     const selected = shown.elements.find((element) => element.id === selectedId);
     if (selected) {
       context.strokeStyle = SELECTION_COLOR;
@@ -52,7 +53,7 @@ export function TemplateEditorCanvas({ document, selectedId, onSelect, onCommit,
       context.fillStyle = SELECTION_COLOR;
       context.fillRect(selected.x + selected.width - HANDLE_SIZE_PX / 2, selected.y + selected.height - HANDLE_SIZE_PX / 2, HANDLE_SIZE_PX, HANDLE_SIZE_PX);
     }
-  }, [shown, selectedId, images]);
+  }, [shown, selectedId, images, logo]);
 
   const isOnHandle = (element: TemplateElement, point: Point): boolean =>
     point.x >= element.x + element.width - HANDLE_SIZE_PX && point.x <= element.x + element.width + HANDLE_SIZE_PX

@@ -4,7 +4,11 @@ import { ADB_PROGRAM, createUsbLinkService, type AdbRun, type UsbLinkService } f
 /** Runs one adb command. A missing binary or a timeout is passed on as a failure, not a device answer. */
 const run: AdbRun = (args, { timeoutMs }) => new Promise((resolve, reject) => {
   execFile(ADB_PROGRAM, args, { timeout: timeoutMs, windowsHide: true, maxBuffer: 4 * 1024 * 1024 }, (error, stdout, stderr) => {
-    if (error && typeof (error as { code?: unknown }).code === 'string') { reject(error); return; }
+    if (error) {
+      const err = error as { code?: unknown; killed?: boolean; signal?: string | null };
+      if (typeof err.code === 'string') { reject(error); return; }
+      if (err.killed && err.signal) { reject(Object.assign(new Error('adb timed out'), { code: 'ETIMEDOUT' })); return; }
+    }
     resolve({ stdout: String(stdout ?? ''), stderr: String(stderr ?? ''), code: error ? Number((error as { code?: unknown }).code ?? 1) : 0 });
   });
 });

@@ -5,8 +5,8 @@ import type { UsbLinkService } from '../../src/features/remote-guest/node.js';
 import type { RemoteView } from '../../src/shared/types/remote-guest.js';
 
 const STAGES = ['off', 'busy', 'ready', 'consent', 'capturing', 'review', 'finished', 'paused'];
-/** A view is a few hundred bytes; anything near this is a bug, not a state. */
-const MAX_VIEW_BYTES = 32_768;
+/** Allows event logo data URLs up to ~120 KB plus JSON state fields without silently dropping updates. */
+const MAX_VIEW_BYTES = 160_000;
 const MAX_FRAME_BYTES = 2 * 1024 * 1024;
 
 function isRemoteView(value: unknown): value is RemoteView {
@@ -52,6 +52,7 @@ export function registerRemoteHandlers({ getMainWindow }: IpcContext, remote: Re
     remote.hub.pushFrame(frame);
   });
   remote?.hub.onCommand((command) => {
-    getMainWindow()?.webContents.send('remote:command', command);
+    const window = getMainWindow();
+    if (window && !window.isDestroyed()) window.webContents.send('remote:command', command);
   });
 }

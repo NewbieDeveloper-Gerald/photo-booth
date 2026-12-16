@@ -210,20 +210,25 @@ export const REMOTE_APP_JS = `(function () {
 
   function connect() {
     var protocol = location.protocol === 'https:' ? 'wss://' : 'ws://';
-    socket = new WebSocket(protocol + location.host + location.pathname + 'ws');
-    socket.addEventListener('open', function () {
+    var ws = new WebSocket(protocol + location.host + location.pathname + 'ws');
+    socket = ws;
+    ws.addEventListener('open', function () {
+      if (ws !== socket) return;
       retryDelay = 1000;
       setConnection(true);
     });
-    socket.addEventListener('message', function (event) {
+    ws.addEventListener('message', function (event) {
+      if (ws !== socket) return;
       try { render(JSON.parse(event.data)); } catch (error) { /* ignore a malformed frame */ }
     });
-    socket.addEventListener('close', function () {
+    ws.addEventListener('close', function () {
+      if (ws !== socket) return;
       setConnection(false);
       if (!view || view.stage === 'off') el('headline').textContent = 'Reconnecting…';
       scheduleReconnect();
     });
-    socket.addEventListener('error', function () {
+    ws.addEventListener('error', function () {
+      if (ws !== socket) return;
       el('stream-warning').hidden = false;
       el('stream-warning').textContent = 'The booth link dropped. Photos are still kept on the booth.';
     });
@@ -236,8 +241,11 @@ export const REMOTE_APP_JS = `(function () {
   }
 
   function reconnect(immediate) {
-    if (socket) { try { socket.close(); } catch (error) { /* already closed */ } }
-    if (immediate) { retryTimer = null; retryDelay = 1000; connect(); }
+    if (retryTimer) { clearTimeout(retryTimer); retryTimer = null; }
+    var previous = socket;
+    socket = null;
+    if (previous) { try { previous.close(); } catch (error) { /* already closed */ } }
+    if (immediate) { retryDelay = 1000; connect(); }
   }
 
   var preview = el('preview');

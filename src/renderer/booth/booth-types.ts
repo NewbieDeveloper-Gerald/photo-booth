@@ -2,7 +2,7 @@
 export type BoothScreen = 'start' | 'template' | 'capture' | 'processing' | 'share' | 'browse';
 
 /** A photo box as a percentage of the page, so one component can draw any page size. */
-export type BoothSlotBox = { x: number; y: number; width: number; height: number };
+export type BoothSlotBox = { x: number; y: number; width: number; height: number; slotNumber?: number };
 
 /**
  * A template as the booth shows it: the page shape, the numbered photo boxes, and whether the

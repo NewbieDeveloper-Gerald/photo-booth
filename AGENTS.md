@@ -61,5 +61,5 @@ accessibility, the calibration real hardware needs, anything the user asked for.
 
 The project conventions above are not in competition with this mode: one feature per branch, gate
 everything (`npx tsc -b`, `npx eslint .`, `npx vitest run`, `npx vite build`), commit, pull request,
-merge, then a ledger pull request, keeping `README.md`, `docs/` and `PROGRESS.md` in step. Lazy means
+merge, then a ledger pull request, keeping `README.md`, `docs/` and `docs/PROGRESS.md` in step. Lazy means
 the smallest change that still passes that gate, not a change that skips it.

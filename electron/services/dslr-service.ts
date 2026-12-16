@@ -3,16 +3,17 @@ import type { BrowserWindow } from 'electron';
 import { createTetherService, type RunCommand, type TetherService } from '../../src/features/capture/node.js';
 import { GPHOTO_PROGRAM } from './dslr-program.js';
 
-/** Runs one gphoto2 command and returns its stdout bytes, stderr text and exit code. */
+/** Runs one gphoto2 command and returns its raw stdout bytes, stderr text and exit code. */
 const run: RunCommand = (args, { timeoutMs }) => new Promise((resolve, reject) => {
-  execFile(GPHOTO_PROGRAM, args, { timeout: timeoutMs, maxBuffer: 64 * 1024 * 1024, windowsHide: true }, (error, stdout, stderr) => {
-    if (error && typeof (error as { code?: unknown }).code === 'string') {
-      reject(error);
-      return;
+  execFile(GPHOTO_PROGRAM, args, { encoding: 'buffer', timeout: timeoutMs, maxBuffer: 64 * 1024 * 1024, windowsHide: true }, (error, stdout, stderr) => {
+    if (error) {
+      const err = error as { code?: unknown; killed?: boolean; signal?: string | null };
+      if (typeof err.code === 'string') { reject(error); return; }
+      if (err.killed && err.signal) { reject(Object.assign(new Error('gphoto2 timed out'), { code: 'ETIMEDOUT' })); return; }
     }
     resolve({
-      stdout: Buffer.from(stdout as string | Buffer),
-      stderr: String(stderr ?? ''),
+      stdout: Buffer.isBuffer(stdout) ? stdout : Buffer.from(stdout ?? ''),
+      stderr: Buffer.isBuffer(stderr) ? stderr.toString('utf8') : String(stderr ?? ''),
       code: error ? Number((error as { code?: unknown }).code ?? 1) : 0,
     });
   });
