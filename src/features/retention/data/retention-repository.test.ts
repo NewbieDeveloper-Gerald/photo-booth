@@ -53,9 +53,9 @@ describe('retention rules (F15)', () => {
 });
 
 describe('session deletion (F15)', () => {
-  it('removes the session, its files, guest copies, layout and backup version', () => {
+  it('removes the session, its files, guest copies, layout and backup version', async () => {
     const { directory, sessionId, eventId, photosRoot, backupRoot } = setup(null);
-    const result = deleteSessionPermanently(directory, sessionId);
+    const result = await deleteSessionPermanently(directory, sessionId);
     expect(result).toEqual({ deletedSessions: 1, deletedFiles: 4 });
     expect(fs.existsSync(path.join(photosRoot, eventId, sessionId))).toBe(false);
     expect(fs.existsSync(path.join(backupRoot, eventId, sessionId))).toBe(false);
@@ -68,27 +68,27 @@ describe('session deletion (F15)', () => {
     db.close();
   });
 
-  it('refuses to delete a session a guest is still shooting', () => {
+  it('refuses to delete a session a guest is still shooting', async () => {
     const { directory, sessionId } = setup(null, 'in_progress');
-    expect(() => deleteSessionPermanently(directory, sessionId)).toThrow(/Finish or discard the open session/);
+    await expect(deleteSessionPermanently(directory, sessionId)).rejects.toThrow(/Finish or discard the open session/);
   });
 
-  it('takes a queued print job with the session (F18)', () => {
+  it('takes a queued print job with the session (F18)', async () => {
     const { directory, sessionId } = setup(null);
     const db = new Database(path.join(directory, 'photobooth.sqlite'));
     const eventId = (db.prepare('SELECT event_id AS eventId FROM sessions WHERE id = ?').get(sessionId) as { eventId: string }).eventId;
     db.prepare("INSERT INTO print_jobs (id, session_id, event_id, printer_name) VALUES ('print-1', ?, ?, 'DNP QW410')").run(sessionId, eventId);
     db.close();
-    expect(deleteSessionPermanently(directory, sessionId).deletedSessions).toBe(1);
+    expect((await deleteSessionPermanently(directory, sessionId)).deletedSessions).toBe(1);
     const after = new Database(path.join(directory, 'photobooth.sqlite'));
     expect(after.prepare('SELECT COUNT(*) AS count FROM print_jobs').get()).toEqual({ count: 0 });
     after.close();
   });
 
-  it('rejects unknown sessions and bad ids', () => {
+  it('rejects unknown sessions and bad ids', async () => {
     const { directory } = setup(null);
-    expect(() => deleteSessionPermanently(directory, '00000000-0000-0000-0000-000000000000')).toThrow(/not found/);
-    expect(() => deleteSessionPermanently(directory, '../../etc')).toThrow(/Invalid session id/);
+    await expect(deleteSessionPermanently(directory, '00000000-0000-0000-0000-000000000000')).rejects.toThrow(/not found/);
+    await expect(deleteSessionPermanently(directory, '../../etc')).rejects.toThrow(/Invalid session id/);
   });
 });
 
@@ -131,12 +131,12 @@ describe('retention sweep (F15)', () => {
 });
 
 describe('event deletion (F15)', () => {
-  it('removes the event with every session under it', () => {
+  it('removes the event with every session under it', async () => {
     const { directory, eventId } = setup(null);
     const db = new Database(path.join(directory, 'photobooth.sqlite'));
     db.prepare("INSERT INTO events (id, name) VALUES ('second-event', 'Second Event')").run();
     db.close();
-    const result = deleteEventPermanently(directory, eventId);
+    const result = await deleteEventPermanently(directory, eventId);
     expect(result.deletedSessions).toBe(1);
     const check = new Database(path.join(directory, 'photobooth.sqlite'));
     expect(check.prepare('SELECT id FROM events').all()).toEqual([{ id: 'second-event' }]);
@@ -145,16 +145,16 @@ describe('event deletion (F15)', () => {
     check.close();
   });
 
-  it('keeps the last event on the booth', () => {
+  it('keeps the last event on the booth', async () => {
     const { directory, eventId } = setup(null);
-    expect(() => deleteEventPermanently(directory, eventId)).toThrow(/Keep at least one event/);
+    await expect(deleteEventPermanently(directory, eventId)).rejects.toThrow(/Keep at least one event/);
   });
 
-  it('refuses an event with an open session', () => {
+  it('refuses an event with an open session', async () => {
     const { directory, eventId } = setup(null, 'in_progress');
     const db = new Database(path.join(directory, 'photobooth.sqlite'));
     db.prepare("INSERT INTO events (id, name) VALUES ('second-event', 'Second Event')").run();
     db.close();
-    expect(() => deleteEventPermanently(directory, eventId)).toThrow(/open session/);
+    await expect(deleteEventPermanently(directory, eventId)).rejects.toThrow(/open session/);
   });
 });
