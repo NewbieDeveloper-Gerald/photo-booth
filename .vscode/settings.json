@@ -5,7 +5,16 @@
   // Tests are Vitest, not Jest — this stops the editor from offering the wrong runner.
   "vitest.enable": true,
   "eslint.useFlatConfig": true,
-  // Generated output and the packaged app: hide them from search, keep them in the explorer.
+  // Keep generated build outputs and dependencies out of the Explorer and search.
+  "files.exclude": {
+    "**/dist": true,
+    "**/dist-electron": true,
+    "**/node_modules": true,
+    "**/coverage": true,
+    "**/playwright-report": true,
+    "**/test-results": true,
+    "**/*.tsbuildinfo": true
+  },
   "search.exclude": {
     "**/dist": true,
     "**/dist-electron": true,

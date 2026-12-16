@@ -2,10 +2,10 @@
 
 The booth is a React renderer inside Electron. The renderer never touches the disk,
 SQLite or printers directly: it asks the main process over a typed `window.photobooth`
-bridge (see `src/ui/electron.d.ts`), and the main process calls the feature modules.
+bridge (see `src/renderer/electron.d.ts`), and the main process calls the feature modules.
 
 ```
-renderer (src/ui, src/renderer)  →  window.photobooth  →  main process (electron/)
+renderer (src/renderer)          →  window.photobooth  →  main process (electron/)
                                                               ↓
                                                    features/*/data, devices, domain
                                                               ↓
@@ -22,11 +22,12 @@ renderer (src/ui, src/renderer)  →  window.photobooth  →  main process (elec
 | `src/features/<name>/data/` | SQLite and file-system persistence (including per-event attract media files) | Main only |
 | `src/features/<name>/index.ts` | Renderer-safe barrel (the only import surface for UI code) | Renderer |
 | `src/features/<name>/node.ts` | Main-process barrel (data layer + node-only helpers) | Main only |
-| `src/renderer/` | Renderer-only building blocks: components, hooks, lib | Renderer |
-| `src/ui/` | The shell: `main.tsx` (app composition + screens), styles, bridge types | Renderer |
+| `src/renderer/` | React shell (`main.tsx`, `App.tsx`, `style.css`, `electron.d.ts`) + `booth/`, `components/`, `hooks/`, `lib/` | Renderer |
 | `electron/ipc/` | One module per feature area, each registering its IPC channels | Main |
+| `electron/services/` | Main-process runtime services: download server, remote guest, USB adb link, EDSDK & DSLR cameras | Main |
 | `electron/windows/` | Window creation: kiosk window + close guard, hidden print window | Main |
 | `electron/devices/` | `PrinterDevice` implemented with Electron printing | Main |
+| `apps/` | Native companion apps: `android-screen/` (USB WebView kiosk) and `camera-host/` (.NET EDSDK host) | Companion |
 
 Features: `capture`, `events`, `layouts`, `printing`, `retention`, `sharing`, `storage`, `security`.
 
@@ -72,18 +73,18 @@ and keeps blob URLs for the lifetime of that event, so a 25 MB clip is not re-re
 
 | You are adding… | Put it in… |
 | --- | --- |
-| A new guest-facing button, dialog or card | `src/renderer/components/` + wire it in `src/ui/main.tsx` |
+| A new guest-facing button, dialog or card | `src/renderer/components/` + wire it in `src/renderer/App.tsx` |
 | Reusable renderer state logic | `src/renderer/hooks/` (e.g. `useTemplateEditor` for history + autosave) |
 | A template editing rule (snapping, adding an element kind) | `features/layouts/domain/template-editing.ts`, then surface it in `TemplateEditor.tsx` |
 | A pure rule (pricing, limits, geometry) | `src/features/<feature>/domain/` with a test beside it |
 | Which layouts the booth offers for an event | `features/events/domain/default-layouts.ts` (default) and `renderer/lib/offered-layouts.ts` (the guest list) |
 | A table, query or file write | `src/features/<feature>/data/`, exported from `node.ts` |
-| A new IPC channel | `electron/ipc/<area>-handlers.ts`, registered in `electron/ipc/registry.ts`, typed in `src/ui/electron.d.ts` and `electron/preload.ts` |
+| A new IPC channel | `electron/ipc/<area>-handlers.ts`, registered in `electron/ipc/registry.ts`, typed in `src/renderer/electron.d.ts` and `electron/preload.ts` |
 | A new window | `electron/windows/` |
 | A new animated output (GIF, boomerang, something else) | `features/animation/domain/animation-plan.ts` for the shape, then `renderer/lib/animation-builder.ts` for the pixels |
 | A new number on the dashboard | a sub-select in `analytics/data/stats-repository.ts`, a column in `domain/stats.ts` and the CSV, then the table in `admin/admin-html.ts` |
 | A new tablet-facing screen or route | `src/features/remote-guest/data/remote-server.ts` + the page in `remote-page-html.ts`, gated by the same token |
-| An operator hotkey | a row in `src/renderer/lib/hotkeys.ts` (the key map the handler and the help screen both read), then handle the action in `src/ui/main.tsx` |
+| An operator hotkey | a row in `src/renderer/lib/hotkeys.ts` (the key map the handler and the help screen both read), then handle the action in `src/renderer/App.tsx` |
 | A new setting | `src/shared/constants/settings-keys.ts`, then read it in the handler |
 | A new print size | `pagePresets` in `features/layouts/domain/template-document.ts`, then add it to the seeding list in `features/layouts/data/template-repository.ts` |
 | A new background job | `src/shared/scheduling/interval-job.ts` (no overlap, unref'd timer), started from the feature scheduler and `electron/main.ts` |
@@ -111,7 +112,7 @@ and keeps blob URLs for the lifetime of that event, so a 25 MB clip is not re-re
   intent the booth sends (or a pasted one), refuses anything that is not `http://127.0.0.1:47626…`,
   hides the system bars and keeps the screen on. It has no analytics, no storage of guest data and
   no camera permission. It is pinned to `sensorLandscape`: a booth screen is never portrait.
-- **Built without Gradle in this environment.** `android/booth-screen/tools/build_apk.py` drives
+- **Built without Gradle in this environment.** `apps/android-screen/tools/build_apk.py` drives
   `aapt2` (from PyPI), assembles `classes.dex` with `booth_dex.py` (no JDK here to run `javac`/`d8`)
   and signs v1+v2+v3 with `apkforge`; the Gradle project is the same source for machines that have
   the SDK. A test reads the shipped APK and fails if it stops being a signed, landscape-only app
@@ -252,16 +253,14 @@ and keeps blob URLs for the lifetime of that event, so a 25 MB clip is not re-re
 - `npm test` runs Vitest. Logic tests run in `node`; component/hook tests opt into
   jsdom per file with `// @vitest-environment jsdom`.
 - `src/renderer/test-setup.ts` unmounts between tests (Vitest runs without `globals`).
-- `npm run verify` runs types, lint and tests; `npm run build` must stay green because
-  it is the only check that the renderer bundle is free of main-process code.
+- Run `npm run typecheck`, `npm run lint`, `npm test`, and `npm run build` before merging;
+  `npm run build` proves the renderer bundle is free of main-process code.
 
 ## Known debt
 
-- `src/ui/main.tsx` is still large (~790 lines): session flow, event form and admin
-  PIN form live in one component. Next extraction, in order of value:
-  `useCameraPreview` (stream start/stop, device list, reconnect interval) into
-  `src/renderer/hooks/`, then `EventSetupCard` and `AdminSecurityCard` gaining their
-  own form state.
+- `src/renderer/App.tsx` (~480 lines) composes the screens using `useCameraController`,
+  `useSessionFlow`, `useRemoteGuestSync`, `EventSetupCard`, and `AdminSecurityCard`, while
+  `src/renderer/main.tsx` is a 6-line React bootstrap.
 - `src/features/capture/data/session-repository.ts` imports an events data module
   directly (see rule 3).
 - The canvas painter (`features/layouts/domain/render-template-layout.ts`) has no unit
