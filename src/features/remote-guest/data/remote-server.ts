@@ -139,25 +139,35 @@ export function createRemoteServer(options: RemoteServerOptions): Promise<Remote
     const client: Client = { socket, lastSeen: Date.now(), lastCommandAt: 0 };
     clients.add(client);
     options.onClientsChanged?.(clients.size);
-    if (head.length) {
-      try { for (const frame of decodeClientFrames(head).frames) if (frame.type === 'text') handleClientFrame(client, frame.text); } catch { /* ignore the tail */ }
-    }
-    socket.on('data', (chunk: Buffer) => {
-      client.lastSeen = Date.now();
+    const drop = (): void => {
+      if (clients.delete(client)) options.onClientsChanged?.(clients.size);
+    };
+    let pending: Buffer = Buffer.alloc(0);
+    const consume = (chunk: Buffer): void => {
+      pending = pending.length > 0 ? Buffer.concat([pending, chunk]) : chunk;
+      if (pending.length > MAX_CLIENT_FRAME_BYTES + 14) {
+        pending = Buffer.alloc(0);
+        drop();
+        socket.end(encodeCloseFrame(1002));
+        return;
+      }
       try {
-        const { frames } = decodeClientFrames(chunk);
+        const { frames, rest } = decodeClientFrames(pending);
+        pending = rest.length > 0 ? Buffer.from(rest) : Buffer.alloc(0);
         for (const frame of frames) {
           if (frame.type === 'text') handleClientFrame(client, frame.text);
           else if (frame.type === 'ping') socket.write(encodePongFrame(frame.payload));
           else if (frame.type === 'close') { drop(); socket.end(encodeCloseFrame()); return; }
         }
       } catch (error) {
-        if (error instanceof WebSocketProtocolError) { drop(); socket.end(encodeCloseFrame(1002)); }
+        if (error instanceof WebSocketProtocolError) { pending = Buffer.alloc(0); drop(); socket.end(encodeCloseFrame(1002)); }
       }
-    });
-    const drop = (): void => {
-      if (clients.delete(client)) options.onClientsChanged?.(clients.size);
     };
+    if (head.length) consume(head);
+    socket.on('data', (chunk: Buffer) => {
+      client.lastSeen = Date.now();
+      consume(chunk);
+    });
     socket.on('error', drop);
     socket.on('end', drop);
     socket.on('close', drop);
@@ -165,6 +175,10 @@ export function createRemoteServer(options: RemoteServerOptions): Promise<Remote
   };
 
   const serveStream = (request: IncomingMessage, response: ServerResponse): void => {
+    if (streams.size >= maxClients) {
+      response.writeHead(503, { 'Content-Type': 'text/plain; charset=utf-8' }).end('Too many preview streams.');
+      return;
+    }
     response.writeHead(200, mjpegHeaders());
     if (request.method === 'HEAD') { response.end(); return; }
     const stream: Stream = { response, blocked: false };
