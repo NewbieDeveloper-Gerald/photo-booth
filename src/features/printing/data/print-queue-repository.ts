@@ -150,6 +150,20 @@ export function getPrintQueueSummary(userDataPath: string, eventIdValue?: unknow
 }
 
 /**
+ * A crash or power cut mid-print leaves rows stuck in `printing`, which would permanently consume
+ * paper allowance and refuse cancellation. Mark them failed on startup so the operator can reprint
+ * or cancel them explicitly without risking double-printing paper that already came out.
+ */
+export function recoverInterruptedPrintJobs(userDataPath: string): number {
+  const database = openDatabase(userDataPath);
+  try {
+    return database.prepare(`UPDATE print_jobs
+      SET status = 'failed', error = 'Interrupted when the booth closed; reprint to try again.', updated_at = datetime('now')
+      WHERE status = 'printing'`).run().changes;
+  } finally { database.close(); }
+}
+
+/**
  * Sends the oldest queued job. The row is claimed before printing so a second worker (or a
  * restart mid-job) cannot send the same sheet twice; failures stay visible with their error.
  */

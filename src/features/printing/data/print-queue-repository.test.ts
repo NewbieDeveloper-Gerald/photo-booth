@@ -9,7 +9,7 @@ import { createSession } from '../../capture/node';
 import { MockPrinter } from '../devices/printer';
 import {
   cancelPrintJob, enqueuePrintJob, getPrintQueueSummary, isPrintQueuePaused, listPrintJobs, processNextPrintJob,
-  reprintPrintJob, setPrintQueuePaused,
+  recoverInterruptedPrintJobs, reprintPrintJob, setPrintQueuePaused,
 } from './print-queue-repository';
 import type { PrintJob } from '../domain/print-queue-types';
 
@@ -167,5 +167,19 @@ describe('print queue (F18)', () => {
     const failed = await processNextPrintJob(directory, new MockPrinter());
     expect(failed?.status).toBe('failed');
     expect(failed?.error).toBe('No finished layout is saved for this session');
+  });
+
+  it('recovers jobs left in printing after an unexpected exit so they can be cancelled or reprinted', () => {
+    const { directory, sessionId } = setup();
+    const job = enqueuePrintJob(directory, sessionId, 'DNP QW410');
+    const db = new Database(path.join(directory, 'photobooth.sqlite'));
+    db.prepare("UPDATE print_jobs SET status = 'printing' WHERE id = ?").run(job.id);
+    db.close();
+
+    expect(recoverInterruptedPrintJobs(directory)).toBe(1);
+    const recovered = listPrintJobs(directory)[0]!;
+    expect(recovered.status).toBe('failed');
+    expect(recovered.error).toContain('Interrupted');
+    expect(cancelPrintJob(directory, job.id).status).toBe('cancelled');
   });
 });
