@@ -6,7 +6,7 @@ import { REMOTE_GUEST_PORT } from '../domain/remote-port';
  * needs USB debugging allowed once; the booth then does everything else.
  */
 export const ADB_PROGRAM = 'adb';
-/** The Android app the cable opens (android/booth-screen): a package that is only a screen. */
+/** The Android app the cable opens (apps/android-screen): a package that is only a screen. */
 export const ANDROID_APP_PACKAGE = 'ph.photobooth.screen';
 export const ANDROID_APP_ACTIVITY = `${ANDROID_APP_PACKAGE}.MainActivity`;
 export const USB_SCREEN_PORT = REMOTE_GUEST_PORT;
@@ -87,7 +87,7 @@ export function launchArgs(url: string): string[] {
 /** `am start` says this when the Booth Screen app is not on the phone. */
 export function describeLaunchFailure(stderr: string): string | null {
   if (/Activity class .* does not exist|Error type 3|unable to resolve Intent/i.test(stderr)) {
-    return 'The Booth Screen app is not installed on this phone yet. Install it from android/booth-screen and press Connect again.';
+    return 'The Booth Screen app is not installed on this phone yet. Install it from apps/android-screen and press Connect again.';
   }
   return null;
 }

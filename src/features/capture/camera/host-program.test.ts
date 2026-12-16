@@ -24,9 +24,9 @@ describe('finding the camera host', () => {
   it('falls back to a development build under the repository', () => {
     const location = resolveHostProgram({
       appPath: '/repo', platform: 'linux', env: {},
-      exists: existsOnly('/repo/native/camera-host/bin/Boothwright.CameraHost'),
+      exists: existsOnly('/repo/apps/camera-host/bin/Boothwright.CameraHost'),
     });
-    expect(location).toEqual({ program: '/repo/native/camera-host/bin/Boothwright.CameraHost', exists: true });
+    expect(location).toEqual({ program: '/repo/apps/camera-host/bin/Boothwright.CameraHost', exists: true });
   });
 
   it('reports a missing host without throwing, so the booth can fall back to a webcam', () => {
