@@ -78,7 +78,7 @@ export async function handleAdminRequest(context: AdminContext): Promise<boolean
   // Anything stale is dropped on the way past, so the map cannot grow unnoticed.
   for (const [token, expiresAt] of context.sessions) if (expiresAt <= now) context.sessions.delete(token);
 
-  if (url.pathname === '/admin' && request.method === 'GET') {
+  if ((url.pathname === '/admin' || url.pathname === '/admin/') && request.method === 'GET') {
     if (!isSignedIn(context, now)) { response.writeHead(200, htmlHeaders()); response.end(renderAdminLogin()); return true; }
     response.writeHead(200, htmlHeaders());
     response.end(renderAdminDashboard(readBoothStats(userDataPath, new Date(now))));
@@ -106,14 +106,14 @@ export async function handleAdminRequest(context: AdminContext): Promise<boolean
     }
     const token = randomBytes(24).toString('base64url');
     context.sessions.set(token, now + DASHBOARD_SESSION_TTL_MS);
-    redirect(response, '.', { 'Set-Cookie': sessionCookie(token, Math.floor(DASHBOARD_SESSION_TTL_MS / 1000)) });
+    redirect(response, '/admin', { 'Set-Cookie': sessionCookie(token, Math.floor(DASHBOARD_SESSION_TTL_MS / 1000)) });
     return true;
   }
 
   if (url.pathname === '/admin/logout' && request.method === 'POST') {
     const token = cookieToken(request);
     if (token) context.sessions.delete(token);
-    redirect(response, '.', { 'Set-Cookie': sessionCookie('', 0) });
+    redirect(response, '/admin', { 'Set-Cookie': sessionCookie('', 0) });
     return true;
   }
 

@@ -101,18 +101,26 @@ describe('the operator dashboard (F24)', () => {
     expect((await fetch(`${origin}/admin/numbers.csv`)).status).toBe(401);
   });
 
-  it('signs in with the matching PIN and shows real per-event numbers', async () => {
+  it('signs in with the matching PIN, redirects to /admin, and uses rooted links', async () => {
     const { origin } = await fixture();
-    const cookie = await signIn(origin);
+    const loginHtml = await (await fetch(`${origin}/admin`)).text();
+    expect(loginHtml).toContain('action="/admin/login"');
+    const loginResponse = await fetch(`${origin}/admin/login`, form('381927'));
+    expect(loginResponse.status).toBe(303);
+    const location = loginResponse.headers.get('location') ?? '';
+    const cookie = (loginResponse.headers.get('set-cookie') ?? '').split(';')[0]!;
     expect(cookie.startsWith('pb_dashboard=')).toBe(true);
-    const page = await fetch(`${origin}/admin`, { headers: { cookie } });
+    const page = await fetch(new URL(location, `${origin}/admin/login`), { headers: { cookie } });
     const html = await page.text();
     expect(page.status).toBe(200);
+    expect(html).toContain('href="/admin/numbers.csv"');
+    expect(html).toContain('action="/admin/logout"');
     expect(html).toContain('Gala');
     expect(html).toContain('Wedding, night two');
     // Gala: 2 finished sessions, 6 photos, 2 retakes, 2 printed sheets, 2m 0s average.
     expect(tightCells(html)).toContain('<td>Gala</td><td>2</td><td>6</td><td>2</td><td>2</td><td>0</td><td>2m 00s</td>');
     expect(tightCells(html)).toContain('<td>All events</td>');
+    expect((await fetch(`${origin}/admin/`, { headers: { cookie } })).status).toBe(200);
   });
 
   it('counts guest downloads, and the CSV carries the same numbers', async () => {
@@ -156,7 +164,7 @@ describe('the operator dashboard (F24)', () => {
     expect(out.status).toBe(303);
     expect(out.headers.get('set-cookie')).toContain('Max-Age=0');
     // The old cookie is no longer accepted on this server.
-    expect((await fetch(`${origin}/admin`, { headers: { cookie } })).text()).resolves.toContain('Admin PIN');
+    await expect((await fetch(`${origin}/admin`, { headers: { cookie } })).text()).resolves.toContain('Admin PIN');
   });
 
   it('answers unknown dashboard paths with its own 404, and leaves guest links alone', async () => {
