@@ -6,7 +6,10 @@ import type { QrElement, TemplateDocument } from './template-document';
 import { computeTextPlacement, paintOrder, type PaintContext } from './template-paint-plan';
 
 export type TemplateBranding = { primaryColor: string; accentColor: string; thankYouText: string; logoDataUrl: string | null };
-export type TemplateBridge = { readOriginalPhoto(photoId: string): Promise<Uint8Array> };
+export type TemplateBridge = {
+  readOriginalPhoto(photoId: string): Promise<Uint8Array>;
+  readLayoutAsset?(assetName: string): Promise<Uint8Array>;
+};
 
 const BRAND_FONT = 'Inter, Segoe UI, sans-serif';
 const JPEG_QUALITY = 0.96;
@@ -47,7 +50,14 @@ export async function renderTemplateLayout(
 
   try {
     for (const element of paintOrder(template)) {
-      if (element.kind === 'rect') {
+      if (element.kind === 'image' && bridge.readLayoutAsset) {
+        const bytes = await bridge.readLayoutAsset(element.assetName);
+        const copy = new Uint8Array(bytes.byteLength);
+        copy.set(bytes);
+        const bitmap = await createImageBitmap(new Blob([copy.buffer]));
+        bitmaps.push(bitmap);
+        context.drawImage(bitmap, element.x, element.y, element.width, element.height);
+      } else if (element.kind === 'rect') {
         context.fillStyle = element.color;
         context.fillRect(element.x, element.y, element.width, element.height);
       } else if (element.kind === 'photo') {

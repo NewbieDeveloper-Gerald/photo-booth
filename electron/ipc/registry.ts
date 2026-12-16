@@ -9,35 +9,23 @@ import { registerSharingHandlers } from './sharing-handlers.js';
 import { registerRetentionHandlers } from './retention-handlers.js';
 import { registerStorageHandlers } from './storage-handlers.js';
 import { registerRemoteHandlers } from './remote-handlers.js';
-import type { RemoteGuestService } from '../remote-service.js';
-import type { DslrService } from '../dslr-service.js';
-import type { UsbLinkService } from '../../src/features/remote-guest/node.js';
-import { registerCameraHandlers } from './camera-handlers.js';
+import { registerDslrHandlers } from './dslr-handlers.js';
 import { registerCameraHostHandlers } from './camera-host-handlers.js';
 import { registerBoothHandlers } from './booth-handlers.js';
-import { registerWindowHandlers } from './window-handlers.js';
-import type { CameraService } from '../camera-service.js';
 
 /** One place to see every IPC channel the renderer may call, grouped by feature. */
-export function registerIpcHandlers(
-  context: IpcContext,
-  remote: RemoteGuestService | null = null,
-  dslr: DslrService | null = null,
-  usbLink: UsbLinkService | null = null,
-  camera: CameraService | null = null,
-): void {
+export function registerIpcHandlers(context: IpcContext): void {
   registerSettingsHandlers(context);
   registerBoothHandlers(context);
-  registerWindowHandlers(context);
   registerSecurityHandlers(context);
   registerEventHandlers(context);
   registerSessionHandlers(context);
   registerLayoutHandlers(context);
   registerSharingHandlers(context);
   registerPrintingHandlers(context);
-  if (dslr) registerCameraHandlers(dslr);
-  if (camera) registerCameraHostHandlers(camera);
+  if (context.dslr) registerDslrHandlers(context.dslr);
+  if (context.camera) registerCameraHostHandlers(context.camera);
   registerRetentionHandlers(context);
   registerStorageHandlers(context);
-  registerRemoteHandlers(context, remote, usbLink);
+  registerRemoteHandlers(context, context.remote ?? null, context.usbLink ?? null);
 }

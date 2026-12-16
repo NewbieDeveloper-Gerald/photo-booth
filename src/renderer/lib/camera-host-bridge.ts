@@ -1,7 +1,6 @@
-import type { CameraHostBridge } from '../../features/capture/camera/edsdk-camera';
-import type { CameraHostStatus } from '../../features/capture/camera/host-protocol';
-import type { CameraSettingRole, CameraSettings } from '../../features/capture/camera/camera-settings';
-import type { CameraInfo } from '../../features/capture/devices/camera';
+import type {
+  CameraHostBridge, CameraHostStatus, CameraInfo, CameraSettingRole, CameraSettings,
+} from '../../features/capture';
 
 const NEEDS_DESKTOP = 'The DSLR camera needs the desktop app.';
 

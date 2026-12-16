@@ -1,13 +1,12 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import type { AdminPinAttempt, AdminPinLockout } from '../src/shared/types/admin-pin';
-import type { RemoteCommand, RemoteServerInfo, RemoteView } from '../src/shared/types/remote-guest';
-import type { TetherStatus } from '../src/features/capture/dslr/dslr-types';
-import type { CameraCapabilities, CameraSettingRole, CameraSettings, CameraSettingsPair } from '../src/features/capture/camera/camera-settings';
-import type { CameraHostStatus } from '../src/features/capture/camera/host-protocol';
-import type { CameraInfo } from '../src/features/capture/devices/camera';
-import type { LinkChannel, SendLinkOutcome } from '../src/features/sharing/link-delivery/types';
-import type { UsbLinkStatus } from '../src/features/remote-guest/usb-link/link-service';
-
+import type { AdminPinAttempt, AdminPinLockout } from '../src/shared/types/admin-pin.js';
+import type { RemoteCommand, RemoteServerInfo, RemoteView } from '../src/shared/types/remote-guest.js';
+import type {
+  CameraCapabilities, CameraHostStatus, CameraInfo, CameraSettingRole,
+  CameraSettings, CameraSettingsPair, TetherStatus,
+} from '../src/features/capture/index.js';
+import type { LinkChannel, SendLinkOutcome } from '../src/features/sharing/index.js';
+import type { UsbLinkStatus } from '../src/features/remote-guest/index.js';
 import type { BoothSettingKey } from '../src/shared/constants/settings-keys.js';
 
 type SettingKey = BoothSettingKey;
@@ -91,8 +90,6 @@ contextBridge.exposeInMainWorld('photobooth', {
     return () => ipcRenderer.removeListener('kiosk:exitRequested', listener);
   },
   getActiveEvent: () => ipcRenderer.invoke('session:getActiveEvent'),
-  minimizeBoothWindow: (): Promise<void> => ipcRenderer.invoke('window:minimize'),
-  toggleBoothFullScreen: (): Promise<void> => ipcRenderer.invoke('window:toggleFullScreen'),
   /** The booth flow (dark guest screens): the Browse grid and the thumbnails it shows. */
   listBoothGallery: (eventId: string, limit = 60): Promise<Array<{ id: string; sessionId: string; createdAt: string; url: string }>> =>
     ipcRenderer.invoke('booth:gallery', eventId, limit),

@@ -50,21 +50,33 @@ export function findGalleryEvent(userDataPath: string, token: unknown): GalleryE
   } finally { database.close(); }
 }
 
-/** Only sessions with at least one photo are listed, newest first. */
-export function listGallerySessions(userDataPath: string, eventId: string): GallerySession[] {
+/** Only completed sessions with at least one photo are listed, newest first (capped for large events). */
+export function listGallerySessions(userDataPath: string, eventId: string, limit = 200): GallerySession[] {
   const database = openDatabase(userDataPath);
   try {
     const sessions = database.prepare(`SELECT s.id AS sessionId, s.created_at AS createdAt
-      FROM sessions s WHERE s.event_id = ? AND s.status = 'completed' ORDER BY s.created_at DESC`).all(eventId) as Array<{ sessionId: string; createdAt: string }>;
+      FROM sessions s WHERE s.event_id = ? AND s.status = 'completed'
+      ORDER BY s.created_at DESC LIMIT ?`).all(eventId, limit) as Array<{ sessionId: string; createdAt: string }>;
+    if (sessions.length === 0) return [];
     const photos = database.prepare(`SELECT sl.session_id AS sessionId, p.id, sl.slot_number AS slotNumber
       FROM sessions s JOIN slots sl ON sl.session_id = s.id JOIN photos p ON p.id = sl.current_photo_id
-      WHERE s.event_id = ? ORDER BY sl.slot_number`).all(eventId) as Array<{ sessionId: string; id: string; slotNumber: number }>;
-    const outputs = database.prepare(`SELECT session_id AS sessionId, id FROM outputs WHERE kind LIKE 'finished-%'`).all() as Array<{ sessionId: string; id: string }>;
+      WHERE s.event_id = ? AND s.status = 'completed' ORDER BY sl.slot_number`).all(eventId) as Array<{ sessionId: string; id: string; slotNumber: number }>;
+    const outputs = database.prepare(`SELECT o.session_id AS sessionId, o.id
+      FROM outputs o JOIN sessions s ON s.id = o.session_id
+      WHERE s.event_id = ? AND s.status = 'completed' AND o.kind LIKE 'finished-%'`).all(eventId) as Array<{ sessionId: string; id: string }>;
+    const photosBySession = new Map<string, Array<{ id: string; slotNumber: number }>>();
+    for (const photo of photos) {
+      const list = photosBySession.get(photo.sessionId);
+      if (list) list.push({ id: photo.id, slotNumber: photo.slotNumber });
+      else photosBySession.set(photo.sessionId, [{ id: photo.id, slotNumber: photo.slotNumber }]);
+    }
+    const outputBySession = new Map<string, string>();
+    for (const output of outputs) if (!outputBySession.has(output.sessionId)) outputBySession.set(output.sessionId, output.id);
     return sessions
       .map((session) => ({
         ...session,
-        photos: photos.filter((photo) => photo.sessionId === session.sessionId).map(({ id, slotNumber }) => ({ id, slotNumber })),
-        outputId: outputs.find((output) => output.sessionId === session.sessionId)?.id ?? null,
+        photos: photosBySession.get(session.sessionId) ?? [],
+        outputId: outputBySession.get(session.sessionId) ?? null,
       }))
       .filter((session) => session.photos.length > 0);
   } finally { database.close(); }

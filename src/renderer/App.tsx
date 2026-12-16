@@ -1,0 +1,908 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { isSimulatedDeviceId, isValidRetakeLimit, type CameraResolution, type PhotoFilterId } from '../features/capture';
+import { defaultLayoutIdForShots } from '../features/events';
+import { getLayoutPreset, layoutPresets, templateFromCatalogPreset, type TemplateDocument, type TemplateSummary } from '../features/layouts';
+import type { PrintJob, PrinterProfile, PrinterProfileDraft, PrintQueueSummary } from '../features/printing';
+import { buildRemoteView, type UsbLinkStatus } from '../features/remote-guest';
+import type { RetentionStatus } from '../features/retention';
+import type { LinkChannel, SendLinkOutcome, UploadQueueSummary } from '../features/sharing';
+import { BoothFlow } from './booth/BoothFlow';
+import { templateToBooth } from './booth/booth-templates';
+import type { BoothGalleryItem } from './booth/booth-types';
+import { AdminSecurityCard } from './components/AdminSecurityCard';
+import { AnalyticsCard } from './components/AnalyticsCard';
+import { AttractScreen } from './components/AttractScreen';
+import { CameraSettingsCard } from './components/CameraSettingsCard';
+import { CameraSourceCard } from './components/CameraSourceCard';
+import { ConfirmAction } from './components/ConfirmAction';
+import { ConsentDialog } from './components/ConsentDialog';
+import { EventSetupCard } from './components/EventSetupCard';
+import { ExitDialog } from './components/ExitDialog';
+import { FilterPicker } from './components/FilterPicker';
+import { HotkeyHelp } from './components/HotkeyHelp';
+import { LayoutPicker } from './components/LayoutPicker';
+import { PrinterProfileCard } from './components/PrinterProfileCard';
+import { PrintQueueCard } from './components/PrintQueueCard';
+import { RecoveryCard } from './components/RecoveryCard';
+import { RemoteGuestCard } from './components/RemoteGuestCard';
+import { RetentionNote } from './components/RetentionNote';
+import { ReviewSection } from './components/ReviewSection';
+import { SendLinkCard } from './components/SendLinkCard';
+import { SlotProgress } from './components/SlotProgress';
+import { TemplateEditor } from './components/TemplateEditor';
+import { UploadQueueCard } from './components/UploadQueueCard';
+import { UsbScreenCard } from './components/UsbScreenCard';
+import { useCameraController } from './hooks/useCameraController';
+import { useIdleTimeout } from './hooks/useIdleTimeout';
+import { useRemoteGuestSync } from './hooks/useRemoteGuestSync';
+import { useSessionFlow } from './hooks/useSessionFlow';
+import { loadAttractSlides, type AttractSlide } from './lib/attract-slides';
+import { isTypingTarget, matchHotkey } from './lib/hotkeys';
+import { boothLayoutChoices } from './lib/offered-layouts';
+import { readPreference, savePreference } from './lib/preferences';
+import { DEFAULT_ACCENT_COLOR, DEFAULT_CONSENT_TEXT, DEFAULT_PRIMARY_COLOR, DEFAULT_THANK_YOU_TEXT, DEFAULT_WELCOME_TEXT } from '../shared/constants/branding-defaults';
+import { MAX_DISK_WARNING_GB, PRINT_QUEUE_POLL_MS, UPLOAD_STATUS_POLL_MS } from '../shared/constants/limits';
+import { toErrorMessage } from '../shared/errors';
+import type { AdminPinAttempt } from '../shared/types/admin-pin';
+import type { AttractMedia } from '../shared/types/attract';
+import type { ActiveEvent, EventSettings } from '../shared/types/event';
+import type { RemoteCommand } from '../shared/types/remote-guest';
+import type { UnfinishedSession } from '../shared/types/session';
+
+const resolutionOptions: Array<{ value: CameraResolution; label: string }> = [
+  { value: 'best', label: 'Best available' },
+  { value: '1280x720', label: 'HD · 1280 × 720' },
+  { value: '1920x1080', label: 'Full HD · 1920 × 1080' },
+  { value: '3840x2160', label: '4K · 3840 × 2160' },
+];
+
+export function App(): React.JSX.Element {
+  const [countdownSeconds, setCountdownSeconds] = useState(10);
+  const [status, setStatus] = useState('Checking for cameras…');
+  const [errorMessage, setErrorMessage] = useState('');
+  const [event, setEvent] = useState<ActiveEvent | null>(null);
+  const [events, setEvents] = useState<EventSettings[]>([]);
+  const [eventDraft, setEventDraft] = useState<EventSettings | null>(null);
+  const [eventLogoDataUrl, setEventLogoDataUrl] = useState<string | null>(null);
+  const [eventMessage, setEventMessage] = useState('');
+  const [retakeLimitDraft, setRetakeLimitDraft] = useState('3');
+  const [diskWarningGB, setDiskWarningGB] = useState('2');
+  const [printers, setPrinters] = useState<Array<{ name: string; displayName: string; isDefault?: boolean; status?: number }>>([]);
+  const [selectedPrinterName, setSelectedPrinterName] = useState('');
+  const [printStatus, setPrintStatus] = useState('Not printed yet');
+  const [printJobId, setPrintJobId] = useState('');
+  const [printJobs, setPrintJobs] = useState<PrintJob[]>([]);
+  const [printSummary, setPrintSummary] = useState<PrintQueueSummary | null>(null);
+  const [printerProfiles, setPrinterProfiles] = useState<PrinterProfile[]>([]);
+  const [usbLink, setUsbLink] = useState<UsbLinkStatus | null>(null);
+  const [attractVisible, setAttractVisible] = useState(false);
+  const [attractMedia, setAttractMedia] = useState<AttractMedia[]>([]);
+  const [attractSlides, setAttractSlides] = useState<AttractSlide[]>([]);
+  const [selectedFilterId, setSelectedFilterId] = useState<PhotoFilterId>('none');
+  const [downloadBaseUrl, setDownloadBaseUrl] = useState('');
+  const [selectedLayoutId, setSelectedLayoutId] = useState('double-strip-3');
+  const [templates, setTemplates] = useState<TemplateSummary[]>([]);
+  const [layoutDocuments, setLayoutDocuments] = useState<Record<string, TemplateDocument>>({});
+  const [editorOpen, setEditorOpen] = useState(false);
+  const [unfinishedSessions, setUnfinishedSessions] = useState<UnfinishedSession[]>([]);
+  const [uploadQueue, setUploadQueue] = useState<UploadQueueSummary | null>(null);
+  const [queueWarning, setQueueWarning] = useState('');
+  const [retention, setRetention] = useState<RetentionStatus | null>(null);
+  const [galleryPasswordDraft, setGalleryPasswordDraft] = useState('');
+  const [galleryLink, setGalleryLink] = useState('');
+  const [pinConfigured, setPinConfigured] = useState(false);
+  const [adminLocked, setAdminLocked] = useState(false);
+  const [showUnlock, setShowUnlock] = useState(false);
+  const [pinDraft, setPinDraft] = useState('');
+  const [pinConfirm, setPinConfirm] = useState('');
+  const [currentPinDraft, setCurrentPinDraft] = useState('');
+  const [pinError, setPinError] = useState('');
+  const [consentText, setConsentText] = useState(DEFAULT_CONSENT_TEXT);
+  const [consentOpen, setConsentOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
+  const [boothMenuOpen, setBoothMenuOpen] = useState(false);
+  const [gallery, setGallery] = useState<BoothGalleryItem[]>([]);
+  const [galleryBusy, setGalleryBusy] = useState(false);
+  const [exitPrompt, setExitPrompt] = useState(false);
+  const [exitPin, setExitPin] = useState('');
+
+  const clearCountdownRef = useRef<() => void>(() => undefined);
+  const clearCountdownBridge = useCallback(() => clearCountdownRef.current(), []);
+
+  const {
+    camera, edsdkCamera, videoRef, currentStream,
+    cameras, selectedCameraId, resolution, actualResolution, cameraReady,
+    tetherStatus, simulatedCameraEnabled,
+    initializeCamera, stopCurrentStream, refreshCameras, refreshTetherStatus,
+    handleCameraChange, handleResolutionChange, handleSimulatedCameraToggle, useWebcamFallback,
+  } = useCameraController({ adminLocked, errorMessage, setStatus, setErrorMessage, clearCountdown: clearCountdownBridge });
+
+  const loadLayoutDocument = useCallback(async (templateId: string): Promise<TemplateDocument> => {
+    if (window.photobooth) return window.photobooth.getTemplate(templateId);
+    return templateFromCatalogPreset(getLayoutPreset(templateId));
+  }, []);
+
+  const refreshUnfinishedSessions = useCallback(async (): Promise<void> => {
+    if (!window.photobooth) return;
+    try { setUnfinishedSessions(await window.photobooth.listUnfinishedSessions()); }
+    catch { setErrorMessage('Could not load unfinished sessions. Your saved photos remain on disk.'); }
+  }, []);
+
+  const refreshUploadQueue = useCallback(async (): Promise<void> => {
+    if (!window.photobooth) return;
+    try { setUploadQueue(await window.photobooth.getUploadQueue()); }
+    catch { setUploadQueue(null); }
+  }, []);
+
+  const refreshPrintQueue = useCallback(async (eventId?: string): Promise<void> => {
+    const bridge = window.photobooth;
+    if (!bridge) return;
+    try {
+      const [summary, jobs] = await Promise.all([bridge.getPrintQueueSummary(eventId), bridge.listPrintJobs(eventId)]);
+      setPrintSummary(summary);
+      setPrintJobs(jobs);
+    } catch { setPrintSummary(null); }
+  }, []);
+
+  const sendPrintJob = useCallback(async (activeSessionId: string): Promise<void> => {
+    const bridge = window.photobooth;
+    if (!bridge || !selectedPrinterName) { setPrintStatus('No printer selected. Choose one, then print.'); return; }
+    try {
+      const job = await bridge.enqueuePrintJob(activeSessionId, selectedPrinterName);
+      setPrintJobId(job.id);
+      setPrintStatus(`Queued · ${job.printerName}`);
+      await refreshPrintQueue(event?.id);
+    } catch (error) { setPrintStatus(`Failed · ${toErrorMessage(error, 'printer error')}`); }
+  }, [event?.id, refreshPrintQueue, selectedPrinterName]);
+
+  const session = useSessionFlow({
+    camera, selectedCameraId, cameraReady, videoRef, currentStream,
+    event, eventLogoDataUrl, selectedLayoutId, selectedFilterId,
+    countdownSeconds, diskWarningGB, downloadBaseUrl, selectedPrinterName,
+    pinConfigured, adminLocked, unfinishedSessions,
+    loadLayoutDocument, sendPrintJob, refreshUnfinishedSessions, refreshUploadQueue,
+    setEvent, setSelectedLayoutId, setStatus, setErrorMessage, setPrintStatus,
+    setQueueWarning, setAdminLocked, setShowUnlock, setConsentOpen,
+    setBoothMenuOpen, setAttractVisible, setGalleryBusy,
+  });
+  clearCountdownRef.current = session.clearCountdown;
+
+  const layoutChoices = useMemo(() => event ? boothLayoutChoices(event, templates) : [], [event, templates]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const offered = layoutChoices.filter((choice) => !layoutDocuments[choice.id]);
+    if (offered.length === 0) return;
+    void Promise.all(offered.map(async (choice) => ({ id: choice.id, document: await loadLayoutDocument(choice.id).catch(() => null) })))
+      .then((loaded) => {
+        if (cancelled) return;
+        const usable = loaded.filter((item): item is { id: string; document: TemplateDocument } => item.document !== null);
+        if (usable.length > 0) setLayoutDocuments((current) => ({ ...current, ...Object.fromEntries(usable.map((item) => [item.id, item.document])) }));
+      });
+    return () => { cancelled = true; };
+  }, [layoutChoices, layoutDocuments, loadLayoutDocument]);
+
+  useEffect(() => {
+    if (!event) return;
+    setSelectedFilterId((current) => (event.filterChoiceEnabled ? current : event.filterId));
+  }, [event]);
+
+  useEffect(() => {
+    const first = layoutChoices[0];
+    if (!first || layoutChoices.some((choice) => choice.id === selectedLayoutId)) return;
+    setSelectedLayoutId(first.id);
+  }, [layoutChoices, selectedLayoutId]);
+
+  useEffect(() => {
+    if (!window.photobooth || (session.screen !== 'ready' && session.screen !== 'finished')) return;
+    const activeEventId = event?.id;
+    void refreshPrintQueue(activeEventId);
+    const timer = setInterval(() => void refreshPrintQueue(activeEventId), PRINT_QUEUE_POLL_MS);
+    return () => clearInterval(timer);
+  }, [session.screen, event?.id, refreshPrintQueue]);
+
+  useEffect(() => {
+    if (!printJobId) return;
+    const job = printJobs.find((item) => item.id === printJobId);
+    if (!job) return;
+    if (job.status === 'queued') setPrintStatus(`Queued · ${job.printerName}`);
+    else if (job.status === 'printing') setPrintStatus(`Printing · ${job.printerName}`);
+    else if (job.status === 'done') setPrintStatus(`Done · ${job.printerName}`);
+    else if (job.status === 'failed') setPrintStatus(`Failed · ${job.error ?? 'printer error'}`);
+    else setPrintStatus('Print cancelled.');
+  }, [printJobId, printJobs]);
+
+  const releaseSlides = useRef<(() => void) | null>(null);
+  const refreshAttractMedia = useCallback(async (eventId?: string): Promise<void> => {
+    const bridge = window.photobooth;
+    if (!bridge || !eventId) { setAttractMedia([]); setAttractSlides([]); return; }
+    const listed = await bridge.listAttractMedia(eventId).catch(() => [] as AttractMedia[]);
+    setAttractMedia(listed);
+    const loaded = await loadAttractSlides(bridge, eventId, listed).catch(() => null);
+    releaseSlides.current?.();
+    releaseSlides.current = loaded?.release ?? null;
+    setAttractSlides(loaded?.slides ?? []);
+  }, []);
+
+  useEffect(() => {
+    void refreshAttractMedia(event?.id);
+    return () => { releaseSlides.current?.(); releaseSlides.current = null; };
+  }, [event?.id, refreshAttractMedia]);
+
+  useEffect(() => {
+    if (!window.photobooth || session.screen !== 'ready') return;
+    const refreshBackgroundStatus = async (): Promise<void> => {
+      await Promise.all([refreshUploadQueue(), window.photobooth?.getRetentionStatus().then(setRetention).catch(() => setRetention(null))]);
+    };
+    void refreshBackgroundStatus();
+    const timer = setInterval(() => void refreshBackgroundStatus(), UPLOAD_STATUS_POLL_MS);
+    return () => clearInterval(timer);
+  }, [session.screen, refreshUploadQueue]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const initialize = async (): Promise<void> => {
+      const [savedCamera, savedCountdown, savedResolution, savedDiskWarning, savedPrinter, savedDownloadBaseUrl, savedConsentText, savedSimulatedCamera] = await Promise.all([
+        readPreference('selectedCameraId').catch(() => null),
+        readPreference('countdownSeconds').catch(() => null),
+        readPreference('cameraResolution').catch(() => null),
+        readPreference('lowDiskWarningGB').catch(() => null),
+        readPreference('selectedPrinterName').catch(() => null),
+        readPreference('downloadBaseUrl').catch(() => null),
+        readPreference('consentText').catch(() => null),
+        readPreference('simulatedCamera').catch(() => null),
+      ]);
+      if (savedDownloadBaseUrl) setDownloadBaseUrl(savedDownloadBaseUrl);
+      if (savedConsentText) setConsentText(savedConsentText);
+      if (window.photobooth) {
+        const configured = await window.photobooth.hasAdminPin().catch(() => false);
+        setPinConfigured(configured);
+        setAdminLocked(configured);
+      }
+      if (savedPrinter) setSelectedPrinterName(savedPrinter);
+      if (window.photobooth) {
+        const availablePrinters = await window.photobooth.listPrinters().catch(() => []);
+        if (cancelled) return;
+        setPrinters(availablePrinters);
+        const preferred = savedPrinter && availablePrinters.some((printer) => printer.name === savedPrinter) ? savedPrinter : availablePrinters.find((printer) => printer.isDefault)?.name ?? availablePrinters[0]?.name ?? '';
+        setSelectedPrinterName(preferred);
+        if (!savedPrinter && preferred) void savePreference('selectedPrinterName', preferred);
+        setUsbLink(await window.photobooth.getUsbLinkStatus().catch(() => null));
+        const savedProfiles = await window.photobooth.listPrinterProfiles().catch(() => []);
+        if (!cancelled) setPrinterProfiles(savedProfiles);
+      }
+      if (savedDiskWarning !== null && Number.isFinite(Number(savedDiskWarning)) && Number(savedDiskWarning) >= 0 && Number(savedDiskWarning) <= 1000) setDiskWarningGB(savedDiskWarning);
+      if (cancelled) return;
+      const seconds = Number(savedCountdown);
+      if (Number.isInteger(seconds) && seconds >= 3 && seconds <= 10) setCountdownSeconds(seconds);
+      const initialResolution: CameraResolution = savedResolution && resolutionOptions.some((item) => item.value === savedResolution)
+        ? savedResolution as CameraResolution : 'best';
+      if (window.photobooth) {
+        const [activeEvent, savedEvents, availableTemplates] = await Promise.all([
+          window.photobooth.getActiveEvent().catch(() => null),
+          window.photobooth.listEvents().catch(() => []),
+          window.photobooth.listTemplates().catch(() => []),
+        ]);
+        if (cancelled) return;
+        setEvents(savedEvents);
+        setTemplates(availableTemplates);
+        if (activeEvent) {
+          setEvent(activeEvent);
+          setEventDraft(activeEvent);
+          setSelectedLayoutId(availableTemplates.some((item) => item.id === activeEvent.defaultLayoutId) ? activeEvent.defaultLayoutId : availableTemplates.find((item) => item.shots === activeEvent.shots)?.id ?? activeEvent.defaultLayoutId);
+          setEventLogoDataUrl(await window.photobooth.getEventLogoDataUrl(activeEvent.id).catch(() => null));
+          setRetakeLimitDraft(activeEvent.retakeLimit === -1 ? '' : String(activeEvent.retakeLimit));
+        }
+      } else {
+        setTemplates(layoutPresets.map((preset) => ({ id: preset.id, name: preset.name, shots: preset.shots, copies: preset.copies, pagePreset: '4x6' as const, pageLabel: '4 × 6 in', builtIn: true })));
+        setEvent({ id: 'preview-event', name: 'Default Event', shots: 3, retakeLimit: 3, printEnabled: true, expiryDays: 30, eventDate: null, logoPath: null, primaryColor: DEFAULT_PRIMARY_COLOR, accentColor: DEFAULT_ACCENT_COLOR, welcomeText: DEFAULT_WELCOME_TEXT, thankYouText: DEFAULT_THANK_YOU_TEXT, defaultLayoutId: 'double-strip-3', offeredLayoutIds: ['double-strip-3', 'double-strip-4', 'grid-4-portrait'], consentText: '', contactText: '', galleryToken: null, galleryPasswordSet: false, watermarkEnabled: false, watermarkPosition: 'bottom-right', watermarkScalePercent: 18, watermarkOpacity: 0.6, printLimitPerSession: 2, paperCount: 0, attractEnabled: true, attractIdleSeconds: 60, filterId: 'none', filterChoiceEnabled: false, animatedOutput: 'gif', sendLinkEnabled: true });
+        setRetakeLimitDraft('3');
+      }
+      if (cancelled) return;
+      await initializeCamera(savedCamera, initialResolution, savedSimulatedCamera === 'on');
+    };
+    void initialize();
+    return () => { cancelled = true; stopCurrentStream(); };
+  }, []);
+
+  useEffect(() => window.photobooth?.onExitRequested(() => { setExitPrompt(true); setExitPin(''); setPinError(''); }), []);
+
+  const attractAllowed = session.screen === 'ready' && Boolean(event?.attractEnabled) && !attractVisible
+    && adminLocked && unfinishedSessions.length === 0 && !editorOpen && !consentOpen && !exitPrompt && !helpOpen;
+  useIdleTimeout({ timeoutMs: (event?.attractIdleSeconds ?? 60) * 1000, enabled: attractAllowed, onIdle: () => setAttractVisible(true) });
+
+  const loadEventBrand = async (active: ActiveEvent): Promise<void> => {
+    setEvent(active); setEventDraft(active); setSelectedLayoutId(active.defaultLayoutId);
+    setGalleryPasswordDraft(''); setGalleryLink('');
+    setEventLogoDataUrl(await window.photobooth?.getEventLogoDataUrl(active.id).catch(() => null) ?? null);
+    setRetakeLimitDraft(active.retakeLimit === -1 ? '' : String(active.retakeLimit));
+  };
+
+  const handleSelectEvent = async (eventId: string): Promise<void> => {
+    if (!window.photobooth || !eventId) return;
+    try { await loadEventBrand(await window.photobooth.selectActiveEvent(eventId)); setEvents(await window.photobooth.listEvents()); setEventMessage('Active event changed.'); }
+    catch (error) { setEventMessage(toErrorMessage(error, 'Could not select event.')); }
+  };
+
+  const handleNewEvent = (): void => {
+    setEventDraft({ id: '', name: '', shots: 3, expiryDays: 30, eventDate: null, logoPath: null, primaryColor: DEFAULT_PRIMARY_COLOR, accentColor: DEFAULT_ACCENT_COLOR, welcomeText: DEFAULT_WELCOME_TEXT, thankYouText: DEFAULT_THANK_YOU_TEXT, defaultLayoutId: defaultLayoutIdForShots(3), offeredLayoutIds: [defaultLayoutIdForShots(3)], consentText: '', contactText: '', galleryToken: null, galleryPasswordSet: false, watermarkEnabled: false, watermarkPosition: 'bottom-right', watermarkScalePercent: 18, watermarkOpacity: 0.6, printLimitPerSession: 2, paperCount: 0, attractEnabled: true, attractIdleSeconds: 60, filterId: 'none', filterChoiceEnabled: false, animatedOutput: 'gif', sendLinkEnabled: true });
+    setEventLogoDataUrl(null); setEventMessage('New event details are not saved yet.');
+  };
+
+  const handleSaveEvent = async (): Promise<void> => {
+    if (!window.photobooth || !eventDraft) return;
+    try {
+      const saved = await window.photobooth.saveEvent(galleryPasswordDraft ? { ...eventDraft, galleryPassword: galleryPasswordDraft } : eventDraft);
+      await loadEventBrand(await window.photobooth.selectActiveEvent(saved.id));
+      setEvents(await window.photobooth.listEvents());
+      setGalleryPasswordDraft('');
+      setEventMessage(galleryPasswordDraft ? 'Event saved, selected as active, and the gallery password updated.' : 'Event saved and selected as active.');
+    } catch (error) { setEventMessage(toErrorMessage(error, 'Could not save event.')); }
+  };
+
+  const handleDuplicateEvent = async (): Promise<void> => {
+    if (!window.photobooth || !event?.id) return;
+    try {
+      const duplicate = await window.photobooth.duplicateEvent(event.id);
+      await loadEventBrand(await window.photobooth.selectActiveEvent(duplicate.id));
+      setEvents(await window.photobooth.listEvents());
+      setEventMessage('Event duplicated and selected. Edit the copy, then save.');
+    } catch (error) { setEventMessage(toErrorMessage(error, 'Could not duplicate event.')); }
+  };
+
+  const handleChooseEventLogo = async (): Promise<void> => {
+    if (!window.photobooth || !eventDraft) return;
+    try {
+      let eventId = eventDraft.id;
+      if (!eventId) {
+        const saved = await window.photobooth.saveEvent(galleryPasswordDraft ? { ...eventDraft, galleryPassword: galleryPasswordDraft } : eventDraft);
+        eventId = saved.id;
+        await loadEventBrand(await window.photobooth.selectActiveEvent(eventId));
+        setEvents(await window.photobooth.listEvents());
+      }
+      const logo = await window.photobooth.chooseEventLogo(eventId);
+      if (logo) { await loadEventBrand(await window.photobooth.getActiveEvent()); setEvents(await window.photobooth.listEvents()); setEventMessage('Logo copied into the booth event assets.'); }
+    } catch (error) { setEventMessage(toErrorMessage(error, 'Could not add logo.')); }
+  };
+
+  const pinRefusal = (attempt: Extract<AdminPinAttempt, { ok: false }>): string => attempt.reason === 'locked'
+    ? `Too many wrong PINs. Try again in ${Math.ceil(attempt.retryInMs / 1000)} s.`
+    : `Incorrect admin PIN. ${attempt.attemptsRemaining} ${attempt.attemptsRemaining === 1 ? 'try' : 'tries'} left.`;
+
+  const savePin = async (): Promise<void> => {
+    if (!window.photobooth) return;
+    if (!/^\d{6,12}$/.test(pinDraft) || pinDraft !== pinConfirm) { setPinError('Enter matching PINs of 6 to 12 digits.'); return; }
+    try {
+      await window.photobooth.setAdminPin(pinDraft, pinConfigured ? currentPinDraft : '');
+      setPinConfigured(true); setAdminLocked(false);
+      setPinError('Admin PIN saved. Lock the booth before guests use it.');
+      setPinDraft(''); setPinConfirm(''); setCurrentPinDraft('');
+    } catch (error) { setPinError(toErrorMessage(error, 'Could not save admin PIN.')); }
+  };
+
+  const unlockAdmin = async (): Promise<void> => {
+    if (!window.photobooth) return;
+    const attempt = await window.photobooth.verifyAdminPin(currentPinDraft)
+      .catch((): AdminPinAttempt => ({ ok: false, reason: 'wrong-pin', attemptsRemaining: 0, lockedUntil: null, retryInMs: 0 }));
+    if (!attempt.ok) { setPinError(pinRefusal(attempt)); return; }
+    setAdminLocked(false); setShowUnlock(false); setCurrentPinDraft(''); setPinError('');
+  };
+
+  const submitExit = async (): Promise<void> => {
+    if (!window.photobooth) return;
+    const attempt = await window.photobooth.exitKioskWithPin(exitPin)
+      .catch((): AdminPinAttempt => ({ ok: false, reason: 'wrong-pin', attemptsRemaining: 0, lockedUntil: null, retryInMs: 0 }));
+    if (!attempt.ok) { setPinError(`${pinRefusal(attempt)} The booth stays locked.`); return; }
+    setExitPrompt(false);
+  };
+
+  const handlePrinterChange = (printerName: string): void => {
+    setSelectedPrinterName(printerName);
+    void savePreference('selectedPrinterName', printerName).catch(() => setErrorMessage('Could not save the printer choice.'));
+  };
+
+  const handleReprint = async (): Promise<void> => {
+    const bridge = window.photobooth;
+    if (!session.sessionId || !bridge || !selectedPrinterName) { setPrintStatus('Choose a printer before printing.'); return; }
+    session.setBusy(true);
+    try {
+      const previous = printJobs.find((job) => job.sessionId === session.sessionId && job.status !== 'cancelled');
+      const job = previous ? await bridge.reprintJob(previous.id) : await bridge.enqueuePrintJob(session.sessionId, selectedPrinterName);
+      setPrintJobId(job.id);
+      setPrintStatus(`Queued · ${job.printerName}`);
+      await refreshPrintQueue(event?.id);
+    } catch (error) { setPrintStatus(`Failed · ${toErrorMessage(error, 'printer error')}`); }
+    finally { session.setBusy(false); }
+  };
+
+  const refreshUsbLink = useCallback(async (): Promise<void> => {
+    if (!window.photobooth) return;
+    setUsbLink(await window.photobooth.getUsbLinkStatus().catch(() => null));
+  }, []);
+
+  const refreshPrinterProfiles = async (): Promise<void> => {
+    if (!window.photobooth) return;
+    setPrinterProfiles(await window.photobooth.listPrinterProfiles().catch(() => []));
+  };
+
+  const handleSavePrinterProfile = async (draft: PrinterProfileDraft): Promise<void> => {
+    if (!window.photobooth) throw new Error('Printer profiles need the desktop app.');
+    await window.photobooth.savePrinterProfile(draft);
+    await refreshPrinterProfiles();
+  };
+
+  const handleDeletePrinterProfile = async (profileId: string): Promise<void> => {
+    if (!window.photobooth) return;
+    await window.photobooth.deletePrinterProfile(profileId);
+    await refreshPrinterProfiles();
+  };
+
+  const handleCheckPrinterProfile = async (profileId: string, checked: boolean): Promise<void> => {
+    if (!window.photobooth) return;
+    await window.photobooth.markPrinterProfileChecked(profileId, checked);
+    await refreshPrinterProfiles();
+  };
+
+  const handleTestPrintProfile = async (profile: PrinterProfile): Promise<string> => {
+    if (!window.photobooth) throw new Error('The test sheet needs the desktop app.');
+    const result = await window.photobooth.printProfileTestSheet(profile.id, selectedPrinterName);
+    return `Test sheet sent to the printer — ${result.description}. Check the frame and the hairline pairs, then tick it as checked.`;
+  };
+
+  const handleSetPrintPaused = async (paused: boolean): Promise<void> => {
+    if (!window.photobooth) return;
+    try {
+      await window.photobooth.setPrintQueuePaused(paused);
+      setPrintStatus(paused ? 'Print queue paused — nothing is sent to the printer.' : 'Print queue resumed.');
+      await refreshPrintQueue(event?.id);
+    } catch (error) { setErrorMessage(toErrorMessage(error, 'Could not change the print queue.')); }
+  };
+
+  const handleCancelPrintJob = async (jobId: string): Promise<void> => {
+    if (!window.photobooth) return;
+    try { await window.photobooth.cancelPrintJob(jobId); await refreshPrintQueue(event?.id); }
+    catch (error) { setErrorMessage(toErrorMessage(error, 'Could not cancel that print.')); }
+  };
+
+  const handleSendLink = async (channel: LinkChannel, target: string): Promise<SendLinkOutcome> => {
+    if (!window.photobooth) throw new Error('Sending the link needs the desktop app.');
+    if (!session.sessionId) throw new Error('The link can be sent once a session is finished.');
+    return window.photobooth.sendSessionLink(session.sessionId, channel, target);
+  };
+
+  const sendLinkFor = async (targetSession: string, channel: 'email' | 'sms', target: string): Promise<void> => {
+    if (!window.photobooth) throw new Error('Sending the link needs the desktop app.');
+    const outcome = await window.photobooth.sendSessionLink(targetSession, channel, target);
+    session.setShareStatus(`Sent to ${outcome.maskedTarget} · ${outcome.detail}`);
+  };
+
+  const refreshBoothGallery = useCallback(async (): Promise<void> => {
+    const bridge = window.photobooth;
+    if (!bridge || !event) { setGallery([]); return; }
+    setGalleryBusy(true);
+    try { setGallery(await bridge.listBoothGallery(event.id, 60)); }
+    catch { setGallery([]); }
+    finally { setGalleryBusy(false); }
+  }, [event]);
+
+  useEffect(() => {
+    if (session.screen === 'ready' || session.screen === 'browse') void refreshBoothGallery();
+  }, [session.screen, refreshBoothGallery]);
+
+  const handleAddAttractMedia = async (): Promise<void> => {
+    const bridge = window.photobooth;
+    if (!bridge || !event) return;
+    session.setBusy(true);
+    try { await bridge.addAttractMedia(event.id); await refreshAttractMedia(event.id); setEventMessage('Attract screen media updated. The loop is available on the idle screen.'); }
+    catch (error) { setEventMessage(toErrorMessage(error, 'Could not add that attract screen file.')); }
+    finally { session.setBusy(false); }
+  };
+
+  const handleRemoveAttractMedia = async (mediaId: string): Promise<void> => {
+    const bridge = window.photobooth;
+    if (!bridge || !event) return;
+    session.setBusy(true);
+    try { await bridge.removeAttractMedia(event.id, mediaId); await refreshAttractMedia(event.id); }
+    catch (error) { setEventMessage(toErrorMessage(error, 'Could not remove that attract screen file.')); }
+    finally { session.setBusy(false); }
+  };
+
+  const saveDiskWarning = (): void => {
+    const threshold = Number(diskWarningGB);
+    if (!Number.isFinite(threshold) || threshold < 0 || threshold > MAX_DISK_WARNING_GB) { setDiskWarningGB('2'); return; }
+    setDiskWarningGB(String(threshold));
+    void savePreference('lowDiskWarningGB', String(threshold)).catch(() => setErrorMessage('Could not save the disk warning threshold.'));
+  };
+
+  const handleShowGalleryLink = async (): Promise<void> => {
+    if (!window.photobooth || !event) return;
+    try {
+      const link = await window.photobooth.createGalleryLink(event.id);
+      setGalleryLink(link.url);
+      setEventMessage(link.passwordProtected ? 'Gallery link ready (password protected).' : 'Gallery link ready. Set a password if guests should not open it freely.');
+    } catch (error) { setEventMessage(toErrorMessage(error, 'Could not create the gallery link. Set the public HTTPS download URL first.')); }
+  };
+
+  const handleRemoveGalleryPassword = async (): Promise<void> => {
+    if (!window.photobooth || !eventDraft?.id) return;
+    try {
+      await window.photobooth.setGalleryPassword(eventDraft.id, null);
+      const active = await window.photobooth.getActiveEvent().catch(() => null);
+      if (active) await loadEventBrand(active);
+      setEventMessage('Gallery password removed.');
+    } catch (error) { setEventMessage(toErrorMessage(error, 'Could not remove the gallery password.')); }
+  };
+
+  const handleDeleteEvent = async (): Promise<void> => {
+    if (!window.photobooth || !event) return;
+    try {
+      const result = await window.photobooth.deleteEvent(event.id);
+      setEvents(await window.photobooth.listEvents());
+      setEventMessage(`Event deleted · ${result.deletedSessions} sessions and ${result.deletedFiles} files removed`);
+      const active = await window.photobooth.getActiveEvent().catch(() => null);
+      if (active) await loadEventBrand(active);
+    } catch (error) { setEventMessage(toErrorMessage(error, 'Could not delete the event.')); }
+  };
+
+  const handleExportEvent = async (): Promise<void> => {
+    if (!window.photobooth || !event) return;
+    session.setBusy(true); setErrorMessage('');
+    try { const exportedTo = await window.photobooth.exportEvent(event.id); if (exportedTo) setStatus(`Event exported to ${exportedTo}`); }
+    catch (error) { setErrorMessage(toErrorMessage(error, 'Event export failed. Your photos remain safe.')); }
+    finally { session.setBusy(false); }
+  };
+
+  const handleRetakeLimitChange = async (limit: number): Promise<void> => {
+    if (!window.photobooth) return;
+    session.setBusy(true); setErrorMessage('');
+    try {
+      const updatedEvent = await window.photobooth.setActiveEventRetakeLimit(limit);
+      setEvent(updatedEvent);
+      setRetakeLimitDraft(updatedEvent.retakeLimit === -1 ? '' : String(updatedEvent.retakeLimit));
+    } catch (error) { setErrorMessage(toErrorMessage(error, 'Could not save the event retake limit.')); }
+    finally { session.setBusy(false); }
+  };
+
+  const saveRetakeLimitDraft = (): void => {
+    if (retakeLimitDraft === '' || !isValidRetakeLimit(Number(retakeLimitDraft))) {
+      setRetakeLimitDraft(event?.retakeLimit === -1 ? '' : String(event?.retakeLimit ?? 3));
+      return;
+    }
+    const value = Number(retakeLimitDraft);
+    if (value !== event?.retakeLimit) void handleRetakeLimitChange(value);
+  };
+
+  const handleCountdownChange = async (value: number): Promise<void> => {
+    setCountdownSeconds(value);
+    await savePreference('countdownSeconds', String(value)).catch(() => setErrorMessage('Could not save the countdown setting.'));
+  };
+
+  const slotCount = session.sessionShotCount || event?.shots || 3;
+  const isBusy = session.busy || session.screen === 'capturing' || session.retakeBusySlot !== null;
+
+  const remoteView = buildRemoteView({
+    boothScreen: session.screen === 'capturing' ? 'capturing' : session.screen === 'review' ? 'review' : session.screen === 'finished' ? 'finished' : 'ready',
+    operatorWorking: !adminLocked,
+    consentOpen,
+    paused: Boolean(errorMessage),
+    eventName: event?.name ?? '',
+    welcomeText: event?.welcomeText ?? '',
+    thankYouText: event?.thankYouText ?? '',
+    primaryColor: event?.primaryColor ?? DEFAULT_PRIMARY_COLOR,
+    accentColor: event?.accentColor ?? DEFAULT_ACCENT_COLOR,
+    logoUrl: eventLogoDataUrl && eventLogoDataUrl.length < 120_000 ? eventLogoDataUrl : '',
+    layoutCount: layoutChoices.length,
+    shotCount: slotCount,
+    currentShot: session.currentSlot,
+    countdown: session.countdown,
+    slots: (session.reviewRecord?.slots ?? []).map((slot) => ({ slotNumber: slot.slotNumber, photoId: slot.photoId })),
+    shareUrl: session.shareUrl,
+    consentText,
+    now: Date.now(),
+  });
+
+  const handleRemoteCommand = (command: RemoteCommand): void => {
+    setAttractVisible(false);
+    if (command.type === 'start') { session.handleStartSession(); return; }
+    if (command.type === 'consent') { void session.confirmConsentAndStart(); return; }
+    if (command.type === 'continue') { void session.handleContinue(); return; }
+    if (command.type === 'done') { session.returnToReady(); return; }
+    if (command.type === 'reprint') { void handleReprint(); return; }
+    const slot = session.reviewRecord?.slots.find((candidate) => candidate.slotNumber === command.slotNumber);
+    if (slot) void session.handleRetake(slot);
+  };
+
+  const { remoteInfo, remoteError, remoteQrUrl, handleRemoteToggle, handleRemoteRotateLink } = useRemoteGuestSync({
+    view: remoteView, videoRef, onCommand: handleRemoteCommand, onEnabledRefreshUsb: refreshUsbLink,
+  });
+
+  useEffect(() => {
+    const bridge = window.photobooth;
+    if (!bridge || session.screen !== 'ready' || adminLocked) return;
+    let cancelled = false;
+    const timer = window.setInterval(() => {
+      void bridge.getUsbLinkStatus().then((next) => { if (!cancelled && next) setUsbLink(next); }).catch(() => undefined);
+    }, 4000);
+    return () => { cancelled = true; window.clearInterval(timer); };
+  }, [session.screen, adminLocked]);
+
+  const lockGuestMode = (): void => {
+    setAdminLocked(true); session.setScreen('ready'); setBoothMenuOpen(false);
+    setShowUnlock(false); setPinDraft(''); setPinConfirm(''); setCurrentPinDraft(''); setPinError('');
+  };
+
+  const runHotkey = (action: ReturnType<typeof matchHotkey>): void => {
+    if (!action) return;
+    if (action === 'restart-session') {
+      if (adminLocked) { setShowUnlock(true); setPinError('Unlock the settings before restarting a session.'); return; }
+      if (!session.sessionId || (session.screen !== 'capturing' && session.screen !== 'review')) { setStatus('No session to restart.'); return; }
+      void session.abandonForIdle(session.sessionId);
+      setStatus('Session restarted; saved photos were backed up.');
+      return;
+    }
+    if (action === 'reprint') {
+      if (session.screen !== 'finished') { setPrintStatus('Nothing to reprint yet.'); return; }
+      void handleReprint();
+      return;
+    }
+    if (action === 'skip-upload') {
+      const bridge = window.photobooth;
+      if (!bridge) { setQueueWarning('Skipping uploads needs the desktop app.'); return; }
+      void bridge.skipPendingUploads().then((skipped) => {
+        setQueueWarning(skipped === 0 ? 'No uploads were waiting.' : `Skipped ${skipped} waiting upload${skipped === 1 ? '' : 's'}.`);
+        return refreshUploadQueue();
+      }).catch((error: unknown) => setQueueWarning(toErrorMessage(error, 'Could not skip the uploads.')));
+      return;
+    }
+    if (adminLocked) { setShowUnlock(true); setPinError(''); }
+    else setStatus('Settings are already unlocked.');
+  };
+
+  const runHotkeyRef = useRef(runHotkey);
+  runHotkeyRef.current = runHotkey;
+  useEffect(() => {
+    const onKeyDown = (keyboardEvent: KeyboardEvent): void => {
+      if (isTypingTarget(document.activeElement as HTMLElement | null)) return;
+      const action = matchHotkey({ key: keyboardEvent.key, ctrlKey: keyboardEvent.ctrlKey, metaKey: keyboardEvent.metaKey, shiftKey: keyboardEvent.shiftKey, altKey: keyboardEvent.altKey, repeat: keyboardEvent.repeat });
+      if (!action) return;
+      keyboardEvent.preventDefault();
+      runHotkeyRef.current(action);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  const boothScreen = session.screen === 'ready' ? 'start'
+    : session.screen === 'template' ? 'template'
+      : session.screen === 'capturing' ? 'capture'
+        : session.screen === 'processing' ? 'processing'
+          : session.screen === 'browse' ? 'browse' : 'share';
+  const boothTemplates = useMemo(() => layoutChoices.flatMap((summary) => {
+    const document = layoutDocuments[summary.id];
+    return document ? [templateToBooth(document, event?.name ?? null)] : [];
+  }), [layoutChoices, layoutDocuments, event?.name]);
+
+  return (
+    <main className={`booth-app${adminLocked ? ' kiosk' : ''}`} style={{ '--event-primary': event?.primaryColor ?? DEFAULT_PRIMARY_COLOR, '--event-accent': event?.accentColor ?? DEFAULT_ACCENT_COLOR } as React.CSSProperties}>
+      {!adminLocked && <header className="topbar">
+        <div className="brand"><span className="brand-mark">B</span><span>BOOTHWRIGHT <b>STUDIO</b></span></div>
+        <div className="connection">
+          {pinConfigured && <button type="button" className="secondary-button topbar-button" onClick={lockGuestMode}>Lock for guests</button>}
+          <span className={`connection-dot ${cameraReady ? 'online' : ''}`} />{status}
+        </div>
+      </header>}
+      <section className={`workspace${adminLocked ? ' booth-workspace' : ''}`}>
+        {adminLocked ? <BoothFlow
+          screen={boothScreen}
+          eventName={event?.name ?? 'Boothwright'}
+          templates={boothTemplates}
+          selectedTemplateId={selectedLayoutId}
+          onSelectTemplate={setSelectedLayoutId}
+          videoRef={videoRef}
+          cameraReady={cameraReady}
+          countdown={session.countdown}
+          flash={session.boothFlash}
+          lastShotUrl={session.photoPreviewUrl || null}
+          currentSlot={session.currentSlot}
+          slotCount={slotCount}
+          capturedSlots={session.capturedSlots.size}
+          finishedUrl={session.finalOutputUrl || null}
+          shareQrUrl={session.shareQrDataUrl || null}
+          shareStatus={session.shareStatus}
+          printStatus={printStatus}
+          shareSecondsLeft={session.shareSecondsLeft}
+          busy={session.busy || isBusy}
+          sessionId={session.sessionId}
+          gallery={gallery}
+          galleryBusy={galleryBusy}
+          recentThumbs={gallery.slice(0, 3).map((item) => item.url)}
+          remoteQrUrl={remoteQrUrl || null}
+          menuOpen={boothMenuOpen}
+          onToggleMenu={() => setBoothMenuOpen((open) => !open)}
+          message={errorMessage}
+          onStart={session.handleStartSession}
+          onNext={() => setConsentOpen(true)}
+          onDone={session.returnToReady}
+          onPrint={(targetSession) => void sendPrintJob(targetSession)}
+          onSendLink={sendLinkFor}
+          onOpenBrowse={() => { setBoothMenuOpen(false); session.setScreen('browse'); }}
+          onCloseBrowse={() => session.setScreen('ready')}
+          onOpenSettings={() => { setBoothMenuOpen(false); setShowUnlock(true); }}
+          onExit={() => { setBoothMenuOpen(false); setExitPrompt(true); setExitPin(''); setPinError(''); }}
+          onOpenConsent={() => setConsentOpen(true)}
+        /> : (<>
+          <div className="stage-heading">
+            {eventLogoDataUrl && <img className="event-brand-logo" src={eventLogoDataUrl} alt={`${event?.name ?? 'Event'} logo`} />}
+            <div>
+              <p className="eyebrow">{session.screen === 'ready' ? 'PHOTO SESSION' : session.screen === 'capturing' ? 'SESSION IN PROGRESS' : session.screen === 'finished' ? 'FINISHED LAYOUT' : 'REVIEW YOUR PHOTOS'}</p>
+              <h1>{session.screen === 'ready' ? (event?.welcomeText || 'Frame the moment.') : session.screen === 'capturing' ? `Photo ${session.currentSlot} of ${slotCount}` : session.screen === 'finished' ? (event?.thankYouText || DEFAULT_THANK_YOU_TEXT) : 'Choose a favorite.'}</h1>
+              <p className="subheading">{session.screen === 'ready' ? `Ready for ${event?.name ?? 'your event'}${event?.eventDate ? ` · ${event.eventDate}` : ''}. Check the preview, then start a session.` : session.screen === 'capturing' ? 'Stay in frame. Your original photo is saved directly to the session folder.' : session.screen === 'finished' ? 'The selected print-size image is saved with this session.' : 'Retake just one slot if needed. Your other photos will stay exactly as they are.'}</p>
+            </div>
+            <div className="live-badge"><span /> {session.screen === 'capturing' ? 'CAPTURING' : session.screen === 'review' ? 'SESSION REVIEW' : session.screen === 'finished' ? 'LAYOUT READY' : isSimulatedDeviceId(selectedCameraId) ? 'TEST CAMERA' : 'LOCAL CAMERA'}</div>
+          </div>
+          <div className="preview-card">
+            <video ref={videoRef} className="camera-video" autoPlay playsInline muted aria-label="Mirrored live camera preview" />
+            {!cameraReady && <div className="preview-empty"><div className="camera-glyph">◉</div><strong>{cameras.length ? 'Connecting to your camera…' : 'No camera preview yet'}</strong><span>Connect a webcam or select a camera below.</span></div>}
+            {session.screen === 'finished' && session.finalOutputUrl && <div className="final-output"><img src={session.finalOutputUrl} alt="Finished 4 by 6 photo layout" /></div>}
+            {session.screen === 'finished' && (session.animationUrl || session.animationNote) && <div className="animation-extra" aria-label="Animated extra">
+              {session.animationUrl && <img src={session.animationUrl} alt="Animated loop of this session" />}
+              {session.animationNote && <p className="gallery-hint">{session.animationNote}</p>}
+              <p className="gallery-hint">The loop and the boomerang are listed with the photos on the download page. They stay small on purpose so a phone can open them on mobile data.</p>
+            </div>}
+            {session.photoPreviewUrl && <div className="captured-photo"><img src={session.photoPreviewUrl} alt={`Saved photo ${session.currentSlot}`} /><span>PHOTO {session.currentSlot} SAVED</span></div>}
+            {session.countdown !== null && <div className="countdown-overlay" aria-live="assertive"><span>{session.countdown}</span></div>}
+            <div className="preview-meta"><span>{actualResolution || (cameraReady ? 'Camera ready' : 'Waiting for camera')}</span><span className="mirror-label">MIRRORED</span></div>
+          </div>
+          {session.screen === 'ready' && event?.filterChoiceEnabled && <FilterPicker selected={selectedFilterId} onSelect={setSelectedFilterId} disabled={isBusy || unfinishedSessions.length > 0} />}
+          {session.screen === 'ready' && <LayoutPicker choices={layoutChoices.map((summary) => ({ summary, document: layoutDocuments[summary.id] ?? null }))} selectedId={selectedLayoutId} onSelect={setSelectedLayoutId} disabled={isBusy || unfinishedSessions.length > 0} />}
+          <div className="controls-grid">
+            <label className="control-field"><span>CAMERA</span><select value={selectedCameraId} onChange={(e) => void handleCameraChange(e.target.value)} disabled={isBusy || session.screen === 'review' || session.screen === 'finished' || !cameras.length}><option value="" disabled>Select a camera</option>{cameras.map((item, index) => <option key={item.deviceId || index} value={item.deviceId}>{item.label || `Camera ${index + 1}`}</option>)}</select></label>
+            <label className="control-field"><span>PREVIEW QUALITY</span><select value={resolution} onChange={(e) => void handleResolutionChange(e.target.value as CameraResolution)} disabled={isBusy || session.screen === 'review' || session.screen === 'finished'}>{resolutionOptions.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</select></label>
+            <label className="control-field countdown-setting"><span>COUNTDOWN</span><select value={countdownSeconds} onChange={(e) => void handleCountdownChange(Number(e.target.value))} disabled={isBusy || session.screen === 'review' || session.screen === 'finished'}>{Array.from({ length: 8 }, (_, index) => index + 3).map((seconds) => <option key={seconds} value={seconds}>{seconds} seconds</option>)}</select></label>
+            {(session.screen === 'ready' || session.screen === 'finished') && <label className="control-field"><span>PRINTER</span><select aria-label="Printer" value={selectedPrinterName} onChange={(e) => handlePrinterChange(e.target.value)} disabled={session.busy || !window.photobooth}><option value="">Select a printer</option>{printers.map((printer) => <option key={printer.name} value={printer.name}>{printer.displayName || printer.name}{printer.isDefault ? ' · Default' : ''}</option>)}</select></label>}
+            {session.screen === 'ready' && <label className="control-field"><span>PUBLIC DOWNLOAD URL (HTTPS)</span><input aria-label="Public HTTPS download URL" type="url" placeholder="https://photos.example.com" value={downloadBaseUrl} onChange={(e) => setDownloadBaseUrl(e.target.value)} onBlur={() => void savePreference('downloadBaseUrl', downloadBaseUrl.trim().replace(/\/$/, '')).catch(() => setErrorMessage('Enter a valid HTTPS site URL.'))} disabled={session.busy || !window.photobooth} /></label>}
+            {session.screen === 'ready' && <label className="control-field"><span>LOW-DISK WARNING (GB)</span><input aria-label="Low-disk warning threshold in gigabytes" type="number" min="0" max="1000" step="0.1" value={diskWarningGB} onChange={(e) => setDiskWarningGB(e.target.value)} onBlur={saveDiskWarning} disabled={session.busy || !window.photobooth} /></label>}
+            {session.screen === 'ready' && <label className="control-field"><span>RETAKES PER SESSION</span><div className="retake-limit-control"><input aria-label="Retakes per session" type="number" min="0" step="1" value={retakeLimitDraft} placeholder="0+" onChange={(e) => setRetakeLimitDraft(e.target.value)} onBlur={saveRetakeLimitDraft} disabled={session.busy || !window.photobooth || event?.retakeLimit === -1} /><button type="button" className="unlimited-button" onClick={() => void handleRetakeLimitChange(event?.retakeLimit === -1 ? 3 : -1)} disabled={session.busy || !window.photobooth}>{event?.retakeLimit === -1 ? 'Use a limit' : 'Unlimited'}</button></div></label>}
+            {session.screen === 'review' ? <button className="start-button" type="button" onClick={() => void session.handleContinue()} disabled={isBusy}>Continue <span aria-hidden="true">→</span></button>
+              : session.screen === 'finished' ? <><ConfirmAction className="secondary-button" label="Delete session" question="Delete this session and its photos?" confirmLabel="Yes, delete session" onConfirm={() => void session.handleDeleteSession()} disabled={session.busy} /><button className="secondary-button" type="button" onClick={() => void handleReprint()} disabled={session.busy || !selectedPrinterName}>Reprint</button><button className="start-button" type="button" onClick={session.returnToReady} disabled={session.busy}>Back to start</button></>
+                : <><button className="secondary-button" type="button" onClick={() => void handleExportEvent()} disabled={session.busy || !event || !window.photobooth}>Export event</button><button className="start-button" type="button" onClick={session.handleStartSession} disabled={!cameraReady || !event || !pinConfigured || isBusy || unfinishedSessions.length > 0}>Start session <span aria-hidden="true">→</span></button></>}
+          </div>
+          {session.screen === 'ready' && <section className="panel" aria-label="This session">
+            <h2>This session</h2>
+            {unfinishedSessions.length > 0 && <RecoveryCard session={unfinishedSessions[0]!} busy={session.busy} cameraReady={cameraReady} onResume={() => void session.handleResumeSession(unfinishedSessions[0]!)} onDiscard={() => void session.handleDiscardSession(unfinishedSessions[0]!)} />}
+            {queueWarning && <p className="pin-error" role="alert">{queueWarning}</p>}
+            {uploadQueue && <UploadQueueCard summary={uploadQueue} />}
+            {retention && <RetentionNote status={retention} />}
+          </section>}
+          {session.screen === 'ready' && <section className="panel" aria-label="Guests and sharing">
+            <h2>Guests and sharing</h2>
+            <RemoteGuestCard info={remoteInfo} busy={session.busy} error={remoteError}
+              onToggle={(enabled) => void handleRemoteToggle(enabled)} onRotate={() => void handleRemoteRotateLink()} />
+            <UsbScreenCard
+              status={usbLink}
+              remoteEnabled={Boolean(remoteInfo?.enabled)}
+              busy={session.busy}
+              onRefresh={() => void refreshUsbLink()}
+              onConnect={async () => { if (!window.photobooth) throw new Error('The cable link needs the desktop app.'); setUsbLink(await window.photobooth.connectUsbLink()); }}
+              onDisconnect={async () => { if (window.photobooth) setUsbLink(await window.photobooth.disconnectUsbLink()); }} />
+            <AnalyticsCard downloadBaseUrl={downloadBaseUrl} />
+          </section>}
+          {session.screen === 'ready' && <section className="panel" aria-label="Hardware">
+            <h2>Hardware</h2>
+            <CameraSourceCard
+              status={tetherStatus}
+              selectedCameraId={selectedCameraId}
+              busy={session.busy}
+              onRefresh={() => { void refreshTetherStatus(); void refreshCameras(); }}
+              onUseWebcam={useWebcamFallback} />
+            <CameraSettingsCard
+              camera={edsdkCamera}
+              deviceId={selectedCameraId}
+              simulatedEnabled={simulatedCameraEnabled}
+              busy={session.busy || isBusy}
+              onToggleSimulated={handleSimulatedCameraToggle}
+              onNotice={setErrorMessage} />
+            {printSummary && <PrintQueueCard summary={printSummary} jobs={printJobs} busy={session.busy} onSetPaused={(paused) => void handleSetPrintPaused(paused)} onCancel={(jobId) => void handleCancelPrintJob(jobId)} />}
+            <PrinterProfileCard
+              profiles={printerProfiles}
+              printers={printers.map((printer) => ({ name: printer.name, displayName: printer.displayName }))}
+              busy={session.busy}
+              onSave={handleSavePrinterProfile}
+              onDelete={handleDeletePrinterProfile}
+              onChecked={handleCheckPrinterProfile}
+              onTestPrint={handleTestPrintProfile} />
+          </section>}
+          {session.screen === 'ready' && <EventSetupCard
+            event={event}
+            events={events}
+            eventDraft={eventDraft}
+            eventLogoDataUrl={eventLogoDataUrl}
+            eventMessage={eventMessage}
+            templates={templates}
+            attractMedia={attractMedia}
+            galleryPasswordDraft={galleryPasswordDraft}
+            galleryLink={galleryLink}
+            busy={session.busy}
+            hasUnfinishedSessions={unfinishedSessions.length > 0}
+            hasDesktopBridge={Boolean(window.photobooth)}
+            onDraftChange={setEventDraft}
+            onSelectEvent={(id) => void handleSelectEvent(id)}
+            onNewEvent={handleNewEvent}
+            onDuplicateEvent={() => void handleDuplicateEvent()}
+            onDeleteEvent={() => void handleDeleteEvent()}
+            onOpenLayoutEditor={() => setEditorOpen(true)}
+            onGalleryPasswordChange={setGalleryPasswordDraft}
+            onShowGalleryLink={() => void handleShowGalleryLink()}
+            onRemoveGalleryPassword={() => void handleRemoveGalleryPassword()}
+            onPreviewAttract={() => setAttractVisible(true)}
+            onAddAttractMedia={() => void handleAddAttractMedia()}
+            onRemoveAttractMedia={(mediaId) => void handleRemoveAttractMedia(mediaId)}
+            onChooseEventLogo={() => void handleChooseEventLogo()}
+            onSaveEvent={() => void handleSaveEvent()} />}
+          {session.screen === 'ready' && <AdminSecurityCard
+            pinConfigured={pinConfigured}
+            pinDraft={pinDraft}
+            pinConfirm={pinConfirm}
+            currentPinDraft={currentPinDraft}
+            pinError={pinError}
+            consentText={consentText}
+            onPinDraftChange={setPinDraft}
+            onPinConfirmChange={setPinConfirm}
+            onCurrentPinChange={setCurrentPinDraft}
+            onSavePin={() => void savePin()}
+            onConsentChange={setConsentText}
+            onConsentBlur={() => void savePreference('consentText', consentText).catch((error: unknown) => setPinError(toErrorMessage(error, 'Could not save consent text.')))}
+            onLockGuestMode={lockGuestMode}
+            onOpenHelp={() => setHelpOpen(true)}
+            onRequestExit={() => { setExitPrompt(true); setExitPin(''); setPinError(''); }} />}
+          {editorOpen && window.photobooth && <TemplateEditor
+            bridge={window.photobooth}
+            logoDataUrl={eventLogoDataUrl}
+            onClose={() => setEditorOpen(false)}
+            onTemplatesChanged={(listing) => {
+              setTemplates(listing);
+              setLayoutDocuments({});
+              setSelectedLayoutId((current) => listing.some((item) => item.id === current) ? current : listing[0]?.id ?? current);
+            }} />}
+        </>)}
+        {consentOpen && <ConsentDialog text={event?.consentText.trim() ? event.consentText : consentText} onDecline={() => setConsentOpen(false)} onAccept={() => void session.confirmConsentAndStart()} />}
+        {helpOpen && <HotkeyHelp onClose={() => setHelpOpen(false)} />}
+        {exitPrompt && <ExitDialog pin={exitPin} error={pinError} onPinChange={setExitPin} onCancel={() => { setExitPrompt(false); setExitPin(''); setPinError(''); }} onSubmit={() => void submitExit()} />}
+        {session.screen === 'finished' && !adminLocked && <p className="share-status" role="status">{session.shareUrl ? <>Scan to download: <a href={session.shareUrl} target="_blank" rel="noreferrer">{session.shareUrl}</a> · {session.shareStatus}</> : session.shareStatus}</p>}
+        {session.screen === 'finished' && !adminLocked && session.shareUrl && <SendLinkCard
+          qrDataUrl={session.shareQrDataUrl}
+          link={session.shareUrl}
+          enabled={event?.sendLinkEnabled ?? true}
+          busy={session.busy}
+          onSend={handleSendLink} />}
+        {session.screen === 'finished' && !adminLocked && <p className={`print-status ${printStatus.startsWith('Failed') ? 'failed' : printStatus.startsWith('Done') ? 'done' : ''}`} role="status">{printStatus}</p>}
+        {session.screen === 'finished' && !adminLocked && event && <p className="print-limit-note">Prints this session: {printJobs.filter((job) => job.sessionId === session.sessionId && job.status !== 'cancelled').length} of {event.printLimitPerSession}{printSummary?.paperWarning ? ` · ${printSummary.paperWarning}` : ''}</p>}
+        {session.screen === 'capturing' && !adminLocked && <SlotProgress slotCount={slotCount} currentSlot={session.currentSlot} capturedSlots={session.capturedSlots} />}
+        {session.screen === 'review' && !adminLocked && session.reviewRecord && <ReviewSection record={session.reviewRecord} images={session.reviewImages} isBusy={isBusy} cameraReady={cameraReady} onRetake={(slot) => void session.handleRetake(slot)} onRevert={(slot) => void session.handleRevert(slot)} />}
+        {!adminLocked && errorMessage && <p className="camera-error" role="alert">{errorMessage}<button type="button" onClick={() => void refreshCameras()}>Retry</button></p>}
+        {!adminLocked && !errorMessage && <p className="helper-note">Originals stay on this booth. No photos are uploaded in this feature.</p>}
+      </section>
+      {adminLocked && <div className="kiosk-lock">
+        {showUnlock ? <div className="kiosk-lock-form">
+          <label>Admin PIN<input aria-label="Admin PIN to unlock settings" type="password" inputMode="numeric" maxLength={12} autoComplete="current-password" value={currentPinDraft} onChange={(e) => setCurrentPinDraft(e.target.value.replace(/\D/g, ''))} onKeyDown={(e) => { if (e.key === 'Enter') void unlockAdmin(); }} /></label>
+          {pinError && <p className="pin-error" role="alert">{pinError}</p>}
+          <div className="kiosk-lock-actions">
+            <button type="button" className="secondary-button" onClick={() => { setShowUnlock(false); setCurrentPinDraft(''); setPinError(''); }}>Cancel</button>
+            <button type="button" onClick={() => void unlockAdmin()}>Unlock</button>
+          </div>
+        </div> : <button type="button" className="kiosk-lock-button" aria-label="Operator unlock" onClick={() => { setShowUnlock(true); setPinError(''); }}><span aria-hidden="true">🔒</span> Operator</button>}
+      </div>}
+      {!adminLocked && <footer className="app-footer"><span>OFFLINE-READY · PRIVATE BY DESIGN</span><span>{event?.name.toUpperCase() ?? 'CAMERA SETUP'}</span></footer>}
+      {attractVisible && event && <AttractScreen
+        event={event}
+        logoDataUrl={eventLogoDataUrl}
+        slides={attractSlides}
+        layouts={layoutChoices.flatMap((choice) => {
+          const document = layoutDocuments[choice.id];
+          return document ? [{ id: choice.id, label: choice.name, document }] : [];
+        })}
+        onStart={() => setAttractVisible(false)}
+      />}
+    </main>
+  );
+}

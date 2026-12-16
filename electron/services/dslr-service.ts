@@ -1,13 +1,12 @@
 import { execFile } from 'node:child_process';
 import type { BrowserWindow } from 'electron';
-import { createTetherService, type RunCommand, type TetherService } from '../src/features/capture/node.js';
+import { createTetherService, type RunCommand, type TetherService } from '../../src/features/capture/node.js';
 import { GPHOTO_PROGRAM } from './dslr-program.js';
 
 /** Runs one gphoto2 command and returns its stdout bytes, stderr text and exit code. */
 const run: RunCommand = (args, { timeoutMs }) => new Promise((resolve, reject) => {
   execFile(GPHOTO_PROGRAM, args, { timeout: timeoutMs, maxBuffer: 64 * 1024 * 1024, windowsHide: true }, (error, stdout, stderr) => {
     if (error && typeof (error as { code?: unknown }).code === 'string') {
-      // A missing helper or a timeout is not a camera answer — pass it on as the failure it is.
       reject(error);
       return;
     }

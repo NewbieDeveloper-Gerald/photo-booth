@@ -29,7 +29,6 @@ export {
   capturePhotoFrom, createCameraSources, webcamFallback,
   type CameraSourceDevice, type CameraSources, type CaptureSource,
 } from './dslr/camera-sources';
-export { createCountdownTicks, isValidCountdown } from './domain/countdown';
 export { canRetake, isValidRetakeLimit, retakesRemaining } from './domain/retake-rules';
 export { captureOriginalJpeg, createDownloadCopy, fitDimensions, originalFromJpegBytes } from './domain/photo-pipeline';
 export { drawWatermark, isWatermarkPosition, watermarkPlacement } from './domain/watermark';

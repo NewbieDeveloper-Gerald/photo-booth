@@ -26,7 +26,7 @@ export function resolveHostProgram(options: {
   const candidates = [
     ...(override ? [override] : []),
     ...(resourcesPath ? [join(resourcesPath, 'camera-host', exe)] : []),
-    join(appPath, 'native', 'camera-host', 'bin', exe),
+    join(appPath, 'apps', 'camera-host', 'bin', exe),
   ];
   const found = candidates.find((candidate) => exists(candidate));
   return { program: found ?? candidates[candidates.length - 1]!, exists: Boolean(found) };

@@ -6,7 +6,7 @@ a PIN.
 
 The product plan (stack, architecture, schema, phases 0–7) lives in
 [`docs/product/proposal.md`](docs/product/proposal.md). Feature work on the existing build follows
-`FEATURES.md` one approved feature at a time.
+`docs/FEATURES.md` one approved feature at a time.
 
 ## Requirements
 
@@ -28,10 +28,10 @@ Working in VS Code? [`docs/vscode-setup.md`](docs/vscode-setup.md) has the prere
 
 Light, flat and quiet: two greys, white cards, one near-black accent, and the photo stage stays
 dark so pictures read. Every colour in the operator UI is a token in `:root` at the top of
-`src/ui/style.css` — change the palette there, not in the rules. The three pages the booth serves
+`src/renderer/style.css` — change the palette there, not in the rules. The three pages the booth serves
 as plain HTML (guest downloads, event gallery, operator numbers in `src/features/*/*/*-html.ts`)
 cannot read those tokens, so they carry the same values inline; the two dark stage areas
-(`--stage`, `--scrim`) are the only places that stay dark. `src/ui/style-tokens.test.ts` fails the
+(`--stage`, `--scrim`) are the only places that stay dark. `src/renderer/style-tokens.test.ts` fails the
 build if a colour escapes the token block or if text drops below WCAG AA (4.5:1) on any surface.
 
 The operator screen is grouped rather than one long column: the camera and the capture controls,
@@ -105,8 +105,8 @@ mall with no router, a venue with no signal — the same screen runs over **the 
 **landscape**, on any phone or tablet from Android 5 up:
 
 1. **Install the app:** the APK is in the repository —
-   [`android/booth-screen/BoothScreen-debug.apk`](android/booth-screen/BoothScreen-debug.apk).
-   Either `adb install -r android/booth-screen/BoothScreen-debug.apk`, or copy the file to the phone
+   [`apps/android-screen/BoothScreen-debug.apk`](apps/android-screen/BoothScreen-debug.apk).
+   Either `adb install -r apps/android-screen/BoothScreen-debug.apk`, or copy the file to the phone
    and tap it (allow installing from that source once). It is a WebView kiosk: cleartext is
    permitted only for `127.0.0.1` and `localhost`, there is no analytics, and it asks for no camera
    or storage permission.
@@ -131,7 +131,7 @@ fill the frame.
 **Requirements:** Android platform-tools (`adb`) on the booth computer, a data cable (not
 charge-only), and USB debugging allowed once per device. The committed APK is debug-signed with a
 throwaway key, which is all sideloading needs; building it yourself is described in
-[`android/booth-screen/README.md`](android/booth-screen/README.md) — with Gradle, or with the
+[`apps/android-screen/README.md`](apps/android-screen/README.md) — with Gradle, or with the
 `tools/build_apk.py` route that needs no Android SDK and no JDK.
 
 ## Send the link by email or SMS (F28)
@@ -254,19 +254,18 @@ never pull in SQLite or `node:fs`.
 - `src/features/sharing`: share tokens, guest page, download server, upload queue
 - `src/features/storage`: SQLite connection, migrations, settings, disk space
 - `src/features/security`: admin PIN hashing and verification
-- `src/renderer`: components, hooks and renderer helpers
-- `src/ui`: the React shell that composes the screens
-- `electron/ipc`, `electron/windows`, `electron/devices`: main process, one module per area
+- `src/renderer`: React shell (`main.tsx`, `App.tsx`, `style.css`, `electron.d.ts`), `booth/`, `components/`, `hooks/`, `lib/`
+- `electron/`: main process (`main.ts`, `preload.ts`, `ipc/`, `services/`, `windows/`, `devices/`)
+- `apps/`: native companion apps (`android-screen/`, `camera-host/`)
 - `AGENTS.md`: the working mode for anyone (or anything) changing this code — smallest complete
-  change, no unrequested abstractions; `CLAUDE.md` points at it
+  change, no unrequested abstractions
 
 Every IPC channel lives in `electron/ipc/<area>-handlers.ts` and is registered once in
 `electron/ipc/registry.ts`. The renderer only talks to `window.photobooth`
-(typed in `src/ui/electron.d.ts`).
+(typed in `src/renderer/electron.d.ts`).
 
 Full detail — dependency rules, naming, where new code belongs, known debt — is in
-[`docs/architecture.md`](docs/architecture.md). The old-to-new file map is in
-[`docs/refactor-migration-map.md`](docs/refactor-migration-map.md).
+[`docs/architecture.md`](docs/architecture.md).
 
 ## QR downloads without cloud storage
 

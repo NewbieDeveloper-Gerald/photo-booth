@@ -13,3 +13,11 @@ export {
   extractJpeg, isPromisedModel, parseDetectedCameras,
 } from './dslr/gphoto';
 export type { RunCommand, TetherStatus } from './dslr/dslr-types';
+// The Canon EDSDK camera host (Phase 1): supervisor, protocol, settings and executable resolution.
+export { createCameraHostSupervisor } from './camera/host-supervisor';
+export { resolveHostProgram } from './camera/host-program';
+export { EDSDK_DEVICE_PREFIX } from './camera/edsdk-camera';
+export type { HostTransport } from './camera/host-client';
+export type { CameraHostStatus } from './camera/host-protocol';
+export type { CameraCapabilities, CameraSettingRole, CameraSettings, CameraSettingsPair } from './camera/camera-settings';
+export type { CameraInfo } from './devices/camera';

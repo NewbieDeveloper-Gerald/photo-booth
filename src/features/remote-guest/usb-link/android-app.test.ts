@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { ANDROID_APP_ACTIVITY, ANDROID_APP_PACKAGE } from './adb';
 
 const root = process.cwd();
-const appDir = join(root, 'android', 'booth-screen');
+const appDir = join(root, 'apps', 'android-screen');
 const manifest = readFileSync(join(appDir, 'app', 'src', 'main', 'AndroidManifest.xml'), 'utf8');
 const apk = readFileSync(join(appDir, 'BoothScreen-debug.apk'));
 

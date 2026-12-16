@@ -1,5 +1,5 @@
 import React from 'react';
-import type { PrintJob, PrintQueueSummary } from '../../features/printing/domain/print-queue-types';
+import type { PrintJob, PrintQueueSummary } from '../../features/printing';
 
 type PrintQueueCardProps = {
   summary: PrintQueueSummary;

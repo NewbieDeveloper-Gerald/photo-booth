@@ -14,12 +14,14 @@ const LAST_SWEEP_KEY = 'retentionLastSweepAt';
 
 type SessionRow = { id: string; eventId: string; status: string; tokenExpiresAt: string | null };
 
-/** Counts the files first, then removes the folder: a session folder is the deletion unit. */
-function removeFolder(directory: string): number {
+/** Counts the files first, then removes the folder asynchronously so large deletes never freeze the main process. */
+async function removeFolder(directory: string): Promise<number> {
   if (!fs.existsSync(directory)) return 0;
   let files = 0;
-  for (const entry of fs.readdirSync(directory, { recursive: true, withFileTypes: true })) if (entry.isFile()) files += 1;
-  fs.rmSync(directory, { recursive: true, force: true });
+  for (const entry of await fs.promises.readdir(directory, { recursive: true, withFileTypes: true })) {
+    if (entry.isFile()) files += 1;
+  }
+  await fs.promises.rm(directory, { recursive: true, force: true });
   return files;
 }
 
@@ -36,31 +38,36 @@ function readSession(database: ReturnType<typeof openDatabase>, sessionId: strin
     FROM sessions s WHERE s.id = ?`).get(sessionId) as SessionRow | undefined;
 }
 
+function deleteSessionRows(database: ReturnType<typeof openDatabase>, sessionId: string): void {
+  // Print jobs go first: the queue points at the session, and a half-printed sheet is
+  // useless once the session and its finished layout are gone (F18).
+  database.prepare('DELETE FROM print_jobs WHERE session_id = ?').run(sessionId);
+  database.prepare('DELETE FROM upload_queue WHERE session_id = ?').run(sessionId);
+  database.prepare('DELETE FROM outputs WHERE session_id = ?').run(sessionId);
+  database.prepare('DELETE FROM photos WHERE slot_id IN (SELECT id FROM slots WHERE session_id = ?)').run(sessionId);
+  database.prepare('DELETE FROM slots WHERE session_id = ?').run(sessionId);
+  database.prepare('DELETE FROM sessions WHERE id = ?').run(sessionId);
+}
+
 /**
  * Removes one session from the booth: its photos, guest copies, finished layouts and backup
  * versions, then its database rows. An open session is refused, because deleting photos a
  * guest is still shooting would look like a crash.
  */
-export function deleteSessionPermanently(userDataPath: string, sessionIdValue: unknown): DeletionResult {
+export async function deleteSessionPermanently(userDataPath: string, sessionIdValue: unknown): Promise<DeletionResult> {
   if (!isSessionId(sessionIdValue)) throw new Error('Invalid session id');
+  let session: SessionRow | undefined;
+  const check = openDatabase(userDataPath);
+  try { session = readSession(check, sessionIdValue); }
+  finally { check.close(); }
+  if (!session) throw new Error('Session not found');
+  if (session.status === 'in_progress') throw new Error('Finish or discard the open session before deleting it');
+  const paths = getConfiguredStoragePaths(userDataPath);
+  const deletedFiles = (await removeFolder(sessionFolder(paths.photosDirectory, session.eventId, session.id)))
+    + (await removeFolder(sessionFolder(paths.backupDirectory, session.eventId, session.id)));
   const database = openDatabase(userDataPath);
   try {
-    const session = readSession(database, sessionIdValue);
-    if (!session) throw new Error('Session not found');
-    if (session.status === 'in_progress') throw new Error('Finish or discard the open session before deleting it');
-    const paths = getConfiguredStoragePaths(userDataPath);
-    const deletedFiles = removeFolder(sessionFolder(paths.photosDirectory, session.eventId, session.id))
-      + removeFolder(sessionFolder(paths.backupDirectory, session.eventId, session.id));
-    database.transaction(() => {
-      // Print jobs go first: the queue points at the session, and a half-printed sheet is
-      // useless once the session and its finished layout are gone (F18).
-      database.prepare('DELETE FROM print_jobs WHERE session_id = ?').run(session.id);
-      database.prepare('DELETE FROM upload_queue WHERE session_id = ?').run(session.id);
-      database.prepare('DELETE FROM outputs WHERE session_id = ?').run(session.id);
-      database.prepare('DELETE FROM photos WHERE slot_id IN (SELECT id FROM slots WHERE session_id = ?)').run(session.id);
-      database.prepare('DELETE FROM slots WHERE session_id = ?').run(session.id);
-      database.prepare('DELETE FROM sessions WHERE id = ?').run(session.id);
-    })();
+    database.transaction(() => deleteSessionRows(database, session!.id))();
     return { deletedSessions: 1, deletedFiles };
   } finally { database.close(); }
 }
@@ -87,19 +94,18 @@ function loadEventDeletionPlan(userDataPath: string, eventId: string): { id: str
  * Removes an event with every session under it. The booth always keeps one event, and an
  * event with an open session is refused for the same reason as a single session.
  */
-export function deleteEventPermanently(userDataPath: string, eventIdValue: unknown): DeletionResult {
+export async function deleteEventPermanently(userDataPath: string, eventIdValue: unknown): Promise<DeletionResult> {
   if (!isEventId(eventIdValue)) throw new Error('Invalid event id');
   const plan = loadEventDeletionPlan(userDataPath, eventIdValue);
-  // File removal happens outside any database lock, and each session cleans up its own folder.
-  let deletedFiles = 0;
-  for (const sessionId of plan.sessionIds) deletedFiles += deleteSessionPermanently(userDataPath, sessionId).deletedFiles;
+  // File removal runs asynchronously outside any database lock, then all rows go in one transaction.
   const paths = getConfiguredStoragePaths(userDataPath);
-  deletedFiles += removeFolder(eventFolder(paths.photosDirectory, plan.id));
-  deletedFiles += removeFolder(eventFolder(paths.backupDirectory, plan.id));
-  deletedFiles += removeFolder(eventAssetsFolder(userDataPath, plan.id));
+  const deletedFiles = (await removeFolder(eventFolder(paths.photosDirectory, plan.id)))
+    + (await removeFolder(eventFolder(paths.backupDirectory, plan.id)))
+    + (await removeFolder(eventAssetsFolder(userDataPath, plan.id)));
   const database = openDatabase(userDataPath);
   try {
     database.transaction(() => {
+      for (const sessionId of plan.sessionIds) deleteSessionRows(database, sessionId);
       database.prepare('DELETE FROM print_jobs WHERE event_id = ?').run(plan.id);
       database.prepare('DELETE FROM events WHERE id = ?').run(plan.id);
       const active = database.prepare("SELECT value FROM settings WHERE key = 'activeEventId'").get() as { value: string } | undefined;
@@ -142,7 +148,7 @@ export async function purgeExpiredSessions(
   for (const session of expired) {
     try {
       await options.beforeDelete?.(session.id);
-      const deleted = deleteSessionPermanently(userDataPath, session.id);
+      const deleted = await deleteSessionPermanently(userDataPath, session.id);
       result.deletedSessions += deleted.deletedSessions;
       result.deletedFiles += deleted.deletedFiles;
     } catch (error) {

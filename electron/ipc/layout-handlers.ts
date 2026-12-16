@@ -1,6 +1,8 @@
 import { BrowserWindow, dialog, ipcMain } from 'electron';
-import { createTemplate, deleteTemplate, duplicateTemplate, listTemplates, loadTemplate, renameTemplate, saveTemplate } from '../../src/features/layouts/node.js';
-import { readLayoutAsset, saveLayoutAsset } from '../../src/features/layouts/data/layout-assets.js';
+import {
+  createTemplate, deleteTemplate, duplicateTemplate, listTemplates, loadTemplate,
+  readLayoutAsset, renameTemplate, saveLayoutAsset, saveTemplate,
+} from '../../src/features/layouts/node.js';
 import type { IpcContext } from './context.js';
 
 export function registerLayoutHandlers({ userDataPath, getMainWindow }: IpcContext): void {

@@ -41,7 +41,7 @@ export function renderAdminLogin(error = ''): string {
     <p class="eyebrow">BOOTHWRIGHT STUDIO · OPERATOR</p>
     <h1>Booth numbers</h1>
     <p class="note">Sign in with the booth's admin PIN. Five wrong tries lock the PIN for a minute.</p>
-    <form class="card" method="post" action="login">
+    <form class="card" method="post" action="/admin/login">
       <label for="pin">Admin PIN</label>
       <input id="pin" name="pin" type="password" inputmode="numeric" autocomplete="current-password" autofocus minlength="6" maxlength="12" pattern="[0-9]{6,12}" required>
       ${error ? `<p class="error" role="alert">${escapeHtml(error)}</p>` : ''}
@@ -75,8 +75,8 @@ export function renderAdminDashboard(stats: BoothStats): string {
         <p class="note">Generated ${escapeHtml(new Date(stats.generatedAt).toLocaleString())} · ${number(totals.events)} ${totals.events === 1 ? 'event' : 'events'} · ${number(totals.sessions)} finished ${totals.sessions === 1 ? 'session' : 'sessions'}</p>
       </div>
       <div class="row">
-        <a class="link" href="numbers.csv">Download CSV</a>
-        <form method="post" action="logout"><button class="ghost" type="submit">Sign out</button></form>
+        <a class="link" href="/admin/numbers.csv">Download CSV</a>
+        <form method="post" action="/admin/logout"><button class="ghost" type="submit">Sign out</button></form>
       </div>
     </div>
     ${stats.events.length === 0 ? '<p class="card">No events yet. Save an event and run a session, then reload this page.</p>' : `
@@ -94,6 +94,6 @@ export function renderAdminError(message: string): string {
     <p class="eyebrow">BOOTHWRIGHT STUDIO · OPERATOR</p>
     <h1>Not available</h1>
     <p class="note">${escapeHtml(message)}</p>
-    <p><a class="link ghost" href=".">Back to the sign-in page</a></p>
+    <p><a class="link ghost" href="/admin">Back to the sign-in page</a></p>
   `);
 }

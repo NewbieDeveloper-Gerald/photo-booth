@@ -3,7 +3,8 @@
  * over mobile data: a slideshow GIF of the session's photos, and a boomerang that plays a short
  * burst forward and straight back.
  */
-export type AnimatedOutput = 'none' | 'gif' | 'boomerang' | 'both';
+import type { AnimatedOutput } from '../../../shared/types/animation';
+export type { AnimatedOutput };
 
 export const ANIMATED_OUTPUTS: AnimatedOutput[] = ['none', 'gif', 'boomerang', 'both'];
 

@@ -70,6 +70,16 @@ test-timeout fix as `098f34b`, onTaskUpdate yield as `8073ee1`, database adoptio
   storage, the thumbnail and the colour contract on the new dark surfaces. **Not verified:** nothing
   rendered — no browser or Electron here, so the dark flow has been checked by types, tests and the
   token contract only; the touch ergonomics and a real 10-second countdown on a 200D are still owed.
+- **Booth Screen phone page: three faults found by drawing it** (this branch). Rendering the page
+  the APK loads (`remote-page-html.ts`) at a 915 × 422 landscape viewport in a headless browser
+  showed what no test had: the preview `<img>` carried no `src`, so the guest stage stayed black
+  instead of showing the booth's MJPEG stream; the countdown state hid its own overlay and took the
+  big number with it; and the overlay's words were body-dark on a dark scrim, while a default
+  paragraph margin pushed the number past the stage's clipped edge. All three are fixed and pinned by
+  `remote-page-html.test.ts`. `docs/preview/` holds the rendering: `booth-screen-apk-preview.png`
+  (three phones) plus the three screens on their own. **Not verified:** the page has still never run
+  on a phone — the picture is a 915 × 422 Chromium render with a still standing in for the camera
+  stream, not an APK screenshot.
 - **F29: not started.**
 - **Developer experience: VS Code setup** (`caf99d2`). `.vscode/tasks.json` (install / vite /
   dev / build / test / lint / typecheck), `launch.json` (F5 = Vite + Electron with main-process

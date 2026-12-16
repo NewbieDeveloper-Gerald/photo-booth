@@ -6,7 +6,6 @@ export type BoothFlowProps = {
   screen: BoothScreen;
   /** The event name shown in the title bar, the footer band and the Browse heading. */
   eventName: string;
-  eventLogoUrl: string | null;
   templates: BoothTemplate[];
   selectedTemplateId: string;
   onSelectTemplate: (layoutId: string) => void;
@@ -38,7 +37,6 @@ export type BoothFlowProps = {
   message: string;
   onStart: () => void;
   onNext: () => void;
-  onBack: () => void;
   onDone: () => void;
   onPrint: (sessionId: string) => void;
   onSendLink: (sessionId: string, channel: 'email' | 'sms', target: string) => Promise<void>;
@@ -47,7 +45,6 @@ export type BoothFlowProps = {
   onOpenSettings: () => void;
   onExit: () => void;
   onOpenConsent: () => void;
-  onEmergencyUnlock?: () => void;
 };
 
 const CAMERA_GLYPH = (
@@ -110,9 +107,8 @@ type TitleBarProps = {
 };
 
 /**
- * The booth's own title strip. A kiosk window has no OS chrome, so the booth draws one — and its
- * three buttons are deliberately the only ones a guest can reach: minimise (the booth comes back),
- * full-screen (still the booth) and close, which the main process turns into the PIN exit prompt.
+ * The booth's own title strip. Close triggers the main process's PIN exit prompt; minimise and
+ * full-screen toggles stay out of the guest chrome so a guest cannot drop to the Windows desktop.
  */
 function BoothTitleBar({ screen, eventName, menuOpen, onToggleMenu, onClose }: TitleBarProps): React.JSX.Element {
   return (
@@ -122,12 +118,6 @@ function BoothTitleBar({ screen, eventName, menuOpen, onToggleMenu, onClose }: T
         <span className="booth-titlebar-name">{eventName.toUpperCase()} · {SCREEN_TITLES[screen]}</span>
       </div>
       <div className="booth-titlebar-actions">
-        <button type="button" aria-label="Minimise" onClick={() => void window.photobooth?.minimizeBoothWindow()}>
-          <span aria-hidden="true">–</span>
-        </button>
-        <button type="button" aria-label="Toggle full screen" onClick={() => void window.photobooth?.toggleBoothFullScreen()}>
-          <span aria-hidden="true">▢</span>
-        </button>
         <button type="button" aria-label="Close the booth" className="booth-titlebar-close" onClick={onClose}>
           <span aria-hidden="true">✕</span>
         </button>
@@ -146,8 +136,6 @@ function BoothTitleBar({ screen, eventName, menuOpen, onToggleMenu, onClose }: T
 }
 
 type StartScreenProps = {
-  eventLogoUrl: string | null;
-  eventName: string;
   cameraReady: boolean;
   recentThumbs: string[];
   /** The remote-control QR: scan it with a phone and the phone becomes the booth's screen. */
@@ -522,8 +510,6 @@ export function BoothFlow(props: BoothFlowProps): React.JSX.Element {
       />
       {screen === 'start' && (
         <StartScreen
-          eventLogoUrl={props.eventLogoUrl}
-          eventName={props.eventName}
           cameraReady={props.cameraReady}
           recentThumbs={props.recentThumbs}
           remoteQrUrl={props.remoteQrUrl}

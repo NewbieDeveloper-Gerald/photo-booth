@@ -2,7 +2,7 @@ import { ipcMain } from 'electron';
 import type { IpcContext } from './context.js';
 import {
   listBoothGallery, readSessionThumbnail, saveSessionThumbnail,
-} from '../../src/features/capture/data/output-repository.js';
+} from '../../src/features/capture/node.js';
 
 /**
  * The booth flow's own channels. Two jobs only: the Browse grid asks for the recent finished

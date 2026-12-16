@@ -36,7 +36,7 @@ export function registerSharingHandlers({ userDataPath, getDownloadServer }: Ipc
   ipcMain.handle('download:createShareLink', (_event, sessionId: unknown) => {
     if (!getDownloadServer()) throw new Error('The private download service is not running. Restart the booth app.');
     const baseUrl = readBoothSetting(userDataPath, 'downloadBaseUrl');
-    if (!baseUrl) throw new Error('Set the public HTTPS antibody URL in the booth settings first.');
+    if (!baseUrl) throw new Error('Set the public HTTPS download URL in the booth settings first.');
     return createSessionShareLink(userDataPath, sessionId, baseUrl);
   });
 }

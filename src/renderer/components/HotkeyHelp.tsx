@@ -1,6 +1,6 @@
 import React from 'react';
 import { HOTKEYS, hotkeyLabel } from '../lib/hotkeys';
-import { MAX_PIN_ATTEMPTS, PIN_LOCKOUT_MS } from '../../features/security/domain/pin-lockout';
+import { MAX_PIN_ATTEMPTS, PIN_LOCKOUT_MS } from '../../features/security';
 
 type HotkeyHelpProps = {
   onClose: () => void;

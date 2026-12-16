@@ -1,6 +1,6 @@
 import { ipcMain } from 'electron';
 import type { IpcContext } from './context.js';
-import type { RemoteGuestService } from '../remote-service.js';
+import type { RemoteGuestService } from '../services/remote-service.js';
 import type { UsbLinkService } from '../../src/features/remote-guest/node.js';
 import type { RemoteView } from '../../src/shared/types/remote-guest.js';
 

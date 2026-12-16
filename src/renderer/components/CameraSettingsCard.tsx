@@ -1,10 +1,9 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
-  CAMERA_SETTING_IDS, CAMERA_SETTING_LABELS,
-  type CameraCapabilities, type CameraSettingId, type CameraSettingRole, type CameraSettingsPair,
-} from '../../features/capture/camera/camera-settings';
-import { isEdsdkDeviceId, type EdsdkCameraDevice } from '../../features/capture/camera/edsdk-camera';
-import type { CameraHostStatus } from '../../features/capture/camera/host-protocol';
+  CAMERA_SETTING_IDS, CAMERA_SETTING_LABELS, isEdsdkDeviceId,
+  type CameraCapabilities, type CameraHostStatus, type CameraSettingId, type CameraSettingRole,
+  type CameraSettingsPair, type EdsdkCameraDevice,
+} from '../../features/capture';
 
 type CameraSettingsCardProps = {
   /** The EDSDK camera, or null in the browser preview (no desktop bridge). */

@@ -12,6 +12,7 @@ const GALLERY_API_PATH = /^\/api\/v1\/gallery\/([A-Za-z0-9_-]{22})$/;
 const GALLERY_UNLOCK_PATH = /^\/api\/v1\/gallery\/([A-Za-z0-9_-]{22})\/unlock$/;
 const GALLERY_PHOTO_PATH = /^\/api\/v1\/gallery\/([A-Za-z0-9_-]{22})\/photo\/([0-9a-f-]{36})$/i;
 const MAX_UNLOCK_BODY_BYTES = 1_024;
+const MAX_GALLERY_GRANTS = 512;
 const HTML_HEADERS = {
   'Content-Type': 'text/html; charset=utf-8',
   'Content-Security-Policy': "default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
@@ -67,9 +68,9 @@ function galleryPayload(userDataPath: string, event: GalleryEvent): string {
   return JSON.stringify({ eventName: event.name, sessions });
 }
 
-function serveEventLogo(context: GalleryContext, event: GalleryEvent, photosRoot: string): void {
-  const { response, request } = context;
-  const eventAssetsRoot = path.resolve(path.dirname(path.dirname(photosRoot)), 'event-assets');
+function serveEventLogo(context: GalleryContext, event: GalleryEvent): void {
+  const { response, request, userDataPath } = context;
+  const eventAssetsRoot = path.resolve(userDataPath, 'event-assets');
   const resolved = event.logoPath ? resolveInside(eventAssetsRoot, event.logoPath) : null;
   if (!resolved || !fs.existsSync(resolved)) { response.writeHead(404).end(); return; }
   const type = path.extname(resolved).toLowerCase() === '.png' ? 'image/png' : 'image/jpeg';
@@ -91,7 +92,7 @@ export async function handleGalleryRequest(context: GalleryContext): Promise<boo
   if (pageMatch) {
     const event = findGalleryEvent(userDataPath, pageMatch[1]!);
     if (!event) { response.writeHead(404, HTML_HEADERS).end(renderUnavailablePage({ reason: 'invalid' })); return true; }
-    if (pageMatch[2]) { serveEventLogo(context, event, photosRoot); return true; }
+    if (pageMatch[2]) { serveEventLogo(context, event); return true; }
     const html = renderGalleryPage({ token: pageMatch[1]!, eventName: event.name, logoPath: event.logoPath, primaryColor: event.primaryColor, accentColor: event.accentColor, passwordProtected: event.passwordHash !== null });
     response.writeHead(200, HTML_HEADERS).end(request.method === 'HEAD' ? undefined : html);
     return true;
@@ -104,9 +105,15 @@ export async function handleGalleryRequest(context: GalleryContext): Promise<boo
     if (!event) { response.writeHead(404, JSON_HEADERS).end('{"error":"not_found"}'); return true; }
     const body = await readJsonBody(request);
     if (!verifyGalleryPassword(event, body?.password)) { response.writeHead(401, JSON_HEADERS).end('{"error":"invalid_password"}'); return true; }
+    const now = Date.now();
+    for (const [key, value] of grants) if (value.expiresAt <= now) grants.delete(key);
+    while (grants.size >= MAX_GALLERY_GRANTS) {
+      const oldest = grants.keys().next().value;
+      if (oldest === undefined) break;
+      grants.delete(oldest);
+    }
     const grant = generateSessionToken();
-    grants.set(grant, { token: unlockMatch[1]!, expiresAt: Date.now() + GALLERY_GRANT_TTL_MS });
-    for (const [key, value] of grants) if (value.expiresAt <= Date.now()) grants.delete(key);
+    grants.set(grant, { token: unlockMatch[1]!, expiresAt: now + GALLERY_GRANT_TTL_MS });
     response.writeHead(200, JSON_HEADERS).end(JSON.stringify({ grant }));
     return true;
   }

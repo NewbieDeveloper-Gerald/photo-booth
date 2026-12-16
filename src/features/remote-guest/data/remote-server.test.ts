@@ -282,4 +282,31 @@ describe('the tablet server (F22)', () => {
     await server.close();
     expect(server.clientCount()).toBe(0);
   });
+
+  it('reassembles a client WebSocket frame split across TCP chunks', async () => {
+    const { port, path, server, commands } = await start();
+    server.publish(view());
+    const client = await openSocket(port, path('ws'));
+    await client.waitForMessage(0);
+    const encoded = frame(JSON.stringify({ type: 'start' }));
+    client.socket.write(encoded.subarray(0, 5));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    client.socket.write(encoded.subarray(5));
+    await waitUntil(() => commands.length === 1);
+    expect(commands).toEqual([{ type: 'start' }]);
+    client.socket.destroy();
+  });
+
+  it('caps concurrent MJPEG preview streams at maxClients', async () => {
+    const { port, path, server } = await start({ maxClients: 1 });
+    server.pushFrame(Uint8Array.from([0xff, 0xd8, 0xff, 0xd9]));
+    const first = http.get({ host: '127.0.0.1', port, path: path('stream.mjpg') });
+    await new Promise<void>((resolve, reject) => {
+      first.once('response', (res) => { expect(res.statusCode).toBe(200); resolve(); });
+      first.once('error', reject);
+    });
+    const second = await get(port, path('stream.mjpg'));
+    expect(second.status).toBe(503);
+    first.destroy();
+  });
 });
