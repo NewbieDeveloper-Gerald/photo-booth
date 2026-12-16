@@ -13,8 +13,8 @@ import { handleAdminRequest, type DashboardSessions } from '../analytics/admin/a
 import { recordDownloadEvent } from '../analytics/data/stats-repository';
 import type { DownloadFile, SessionDownload } from './guest-page-html';
 
-/** Matches every route that carries a share token, so limits can be applied per guest link. */
-const TOKEN_ROUTE_PATTERN = /^\/(?:d|api\/v1\/(?:session|all|file|logo))\/([A-Za-z0-9_-]{22})(?:\/|$)/;
+/** Matches every route that carries a session or gallery token, so limits apply per link behind a tunnel. */
+const TOKEN_ROUTE_PATTERN = /^\/(?:d|g|api\/v1\/(?:session|all|file|logo|gallery))\/([A-Za-z0-9_-]{22})(?:\/|$)/;
 
 export type DownloadServerOptions = {
   port?: number;
@@ -184,8 +184,9 @@ export function createDownloadServer(userDataPath: string, photosRoot: string, o
       const isGif = file.filePath.toLowerCase().endsWith('.gif');
       // The guest page shows a loop inline, so it asks for an inline copy; a download link
       // (the same route without the flag) keeps the attachment header.
-      const disposition = url.searchParams.get('inline') === '1' ? 'inline' : `attachment; filename="${file.name}"`;
-      if (request.method === 'GET') recordDownloadEvent(databasePath, session.id, file.kind);
+      const isInline = url.searchParams.get('inline') === '1';
+      const disposition = isInline ? 'inline' : `attachment; filename="${file.name}"`;
+      if (request.method === 'GET' && !isInline) recordDownloadEvent(databasePath, session.id, file.kind);
       response.writeHead(200, { 'Content-Type': isGif ? 'image/gif' : 'image/jpeg', 'Content-Disposition': disposition, 'Content-Length': fs.statSync(file.filePath).size });
       if (request.method === 'HEAD') { response.end(); return; }
       const stream = fs.createReadStream(file.filePath);

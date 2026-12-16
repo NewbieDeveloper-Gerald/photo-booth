@@ -96,4 +96,22 @@ describe('event gallery (F16)', () => {
     expect((await fetch(`${origin}/api/v1/gallery/${otherToken}`).then((response) => response.json()) as { sessions: unknown[] }).sessions).toEqual([]);
     expect(token).not.toBe(otherToken);
   });
+
+  it('serves the event logo from userDataPath/event-assets even with a custom photos folder', async () => {
+    const { directory, eventId, token, origin } = await fixture();
+    const logoDir = path.join(directory, 'event-assets', eventId);
+    fs.mkdirSync(logoDir, { recursive: true });
+    const logoPath = path.join(logoDir, 'logo.png');
+    const tinyPng = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    fs.writeFileSync(logoPath, tinyPng);
+    const { openDatabase } = await import('../storage/database/connection');
+    const db = openDatabase(directory);
+    db.prepare('UPDATE events SET logo_path = ? WHERE id = ?').run(logoPath, eventId);
+    db.close();
+
+    const logo = await fetch(`${origin}/g/${token}/logo`);
+    expect(logo.status).toBe(200);
+    expect(logo.headers.get('content-type')).toBe('image/png');
+    expect(new Uint8Array(await logo.arrayBuffer())).toEqual(tinyPng);
+  });
 });
