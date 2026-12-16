@@ -1,4 +1,4 @@
-import type { AnimatedOutput } from '../../features/animation/domain/animation-plan';
+import type { AnimatedOutput } from './animation';
 import type { PhotoFilterId } from './photo-filter';
 import type { WatermarkPosition } from './watermark';
 
