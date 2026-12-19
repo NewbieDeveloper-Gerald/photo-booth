@@ -6,7 +6,9 @@ import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
+import android.util.DisplayMetrics;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
@@ -83,6 +85,11 @@ public class MainActivity extends AppCompatActivity {
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            WindowManager.LayoutParams lp = getWindow().getAttributes();
+            lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            getWindow().setAttributes(lp);
+        }
 
         cameraExecutor = Executors.newSingleThreadExecutor();
         qrReader = new MultiFormatReader();
@@ -161,14 +168,16 @@ public class MainActivity extends AppCompatActivity {
         layer.addView(previewView, new FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
 
-        // Center amber framing guide box
+        // Responsive amber framing guide box that scales cleanly on phones and tablets in any orientation
+        DisplayMetrics dm = getResources().getDisplayMetrics();
+        int guideSize = Math.max(dp(180), Math.min(dp(260), (int) (Math.min(dm.widthPixels, dm.heightPixels) * 0.56f)));
         View guide = new View(this);
         GradientDrawable guideBorder = new GradientDrawable();
         guideBorder.setColor(Color.TRANSPARENT);
         guideBorder.setCornerRadius(dp(14));
         guideBorder.setStroke(dp(3), Color.parseColor("#e5a93c"));
         guide.setBackground(guideBorder);
-        FrameLayout.LayoutParams guideParams = new FrameLayout.LayoutParams(dp(220), dp(220), Gravity.CENTER);
+        FrameLayout.LayoutParams guideParams = new FrameLayout.LayoutParams(guideSize, guideSize, Gravity.CENTER);
         layer.addView(guide, guideParams);
 
         scannerStatusText = new TextView(this);
@@ -198,18 +207,22 @@ public class MainActivity extends AppCompatActivity {
         button.setAllCaps(false);
         button.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         button.setTextColor(Color.parseColor("#f4f5f7"));
-        button.setAlpha(0.76f);
+        button.setAlpha(0.84f);
+        button.setMinWidth(0);
+        button.setMinimumWidth(0);
+        button.setMinHeight(0);
+        button.setMinimumHeight(0);
 
         GradientDrawable bg = new GradientDrawable();
-        bg.setColor(Color.parseColor("#cc14161b"));
-        bg.setCornerRadius(dp(18));
+        bg.setColor(Color.parseColor("#d914161b"));
+        bg.setCornerRadius(dp(8));
         bg.setStroke(dp(1), Color.parseColor("#3b4252"));
         button.setBackground(bg);
-        button.setPadding(dp(14), dp(6), dp(14), dp(6));
+        button.setPadding(dp(12), dp(6), dp(12), dp(6));
 
         FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, gravity);
-        params.setMargins(dp(12), dp(12), dp(12), dp(12));
+        params.setMargins(dp(12), dp(10), dp(12), dp(10));
         button.setLayoutParams(params);
         button.setOnClickListener(onClick);
         return button;

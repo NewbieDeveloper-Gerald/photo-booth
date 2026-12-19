@@ -1,7 +1,6 @@
 /**
- * The tablet page (F22). It is served by the booth and deliberately tiny: no build step, no
- * framework, no third-party origin. All it does is keep a WebSocket to the booth, show the
- * streamed preview and turn touches into whitelisted commands.
+ * The tablet/phone guest screen (F22). Served by the booth with zero external dependencies,
+ * darkroom styling, and responsive layouts across portrait phones, landscape phones, and tablets.
  */
 export type RemotePageOptions = {
   /** Base path of this screen, e.g. `/remote/<token>/`; every URL below is relative to it. */
@@ -15,59 +14,100 @@ export function renderRemotePage(options: RemotePageOptions): string {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#f7f6f3">
+<meta name="theme-color" content="#0c0d10">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'unsafe-inline'; script-src 'self'; connect-src 'self' ws: wss:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'">
 <title>${title}</title>
 <style>
-  :root { --page:#f7f6f3; --card:#ffffff; --inset:#f1efe9; --stage:#121212; --ink:#1b1a17; --ink-soft:#43413c;
-    --ink-muted:#6b6861; --primary:#1b1a17; --accent:#eae7e0; --line:#e7e4dd; --line-strong:#d2cec3; --accent:#eae7e0; color-scheme: light; }
+  :root {
+    --page:#0c0d10; --card:#14161b; --inset:#1d2027; --stage:#050608;
+    --ink:#f4f5f7; --ink-soft:#d1d5de; --ink-muted:#9da4b2;
+    --primary:#e5a93c; --on-primary:#111216; --accent:#2b2314;
+    --line:#272b35; --line-strong:#3b4252; --danger:#f87171;
+    color-scheme: dark;
+  }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body { margin: 0; height: 100%; }
   body {
     display: flex; flex-direction: column; min-height: 100dvh; gap: 0;
-    background: var(--page); color: var(--ink); font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    background: var(--page); color: var(--ink);
+    font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
     touch-action: manipulation; overscroll-behavior: none;
     padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
   }
-  header { display: flex; align-items: center; gap: 12px; padding: 14px 18px 10px; }
-  header img { max-height: 40px; max-width: 40vw; object-fit: contain; }
-  header .name { font-size: 15px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; opacity: .9; margin: 0; }
-  main { flex: 1; display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: 14px; padding: 0 18px 18px; min-height: 0; }
-  .stage { position: relative; border-radius: 18px; overflow: hidden; background: var(--stage); border: 1px solid var(--line); min-height: 0; display: grid; place-items: center; }
+  header {
+    display: flex; align-items: center; gap: 10px;
+    padding: 10px 92px 10px 16px; min-height: 48px; flex: none;
+    background: var(--card); border-bottom: 1px solid var(--line);
+  }
+  header img { max-height: 30px; max-width: 34vw; border-radius: 5px; object-fit: contain; }
+  header .name { font-size: 13px; font-weight: 700; letter-spacing: .04em; color: var(--ink); margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  main {
+    flex: 1; display: grid; grid-template-rows: minmax(0, 1fr) auto;
+    gap: 12px; padding: 12px 16px 16px; min-height: 0;
+  }
+  .stage {
+    position: relative; border-radius: 12px; overflow: hidden;
+    background: var(--stage); border: 1px solid var(--line);
+    min-height: 160px; display: grid; place-items: center;
+  }
   .preview { width: 100%; height: 100%; object-fit: cover; display: block; }
-  .stage-overlay { position: absolute; inset: 0; display: grid; place-items: center; padding: 18px; text-align: center;
-    background: #141414d9; color: #fff; }
+  .stage-overlay {
+    position: absolute; inset: 0; display: grid; place-items: center;
+    padding: 18px; text-align: center; background: #050608cf; color: #fff;
+  }
   .stage-overlay[hidden] { display: none; }
   .stage-overlay.clear { background: none; }
   .stage-overlay .sub { color: #ffffffd6; }
   .stage-overlay .headline { text-shadow: 0 4px 24px #0009; }
-  /* No paragraph margin: at this size a default 1em margin is 190 px and pushes the number out
-     of the stage, under the clipped edge. */
-  .countdown { margin: 0; font-size: clamp(72px, 22vw, 190px); font-weight: 800; line-height: 1; color: #fff;
-    font-variant-numeric: tabular-nums; text-shadow: 0 8px 40px #000a; }
-  .headline { font-size: clamp(20px, 3.4vw, 30px); font-weight: 700; margin: 0 0 6px; }
-  .sub { margin: 0; font-size: 15px; line-height: 1.45; color: var(--ink-muted); max-width: 46ch; }
-  .actions { display: grid; gap: 12px; }
-  .row { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
-  button {
-    min-height: 62px; border-radius: 14px; border: 0; padding: 14px 18px; font: inherit; font-size: 18px; font-weight: 700;
-    color: var(--ink); background: var(--inset); border: 1px solid var(--line-strong); cursor: pointer; touch-action: manipulation;
+  /* No paragraph margin: at this size a default 1em margin pushes the number out of the stage. */
+  .countdown {
+    margin: 0; font-size: clamp(68px, 18vmin, 180px); font-weight: 800; line-height: 1;
+    color: #fff; font-variant-numeric: tabular-nums; text-shadow: 0 8px 40px #000a;
   }
-  button:disabled { opacity: .45; }
-  button.primary { background: var(--primary); color: #fff; border-color: var(--primary); }
-  button.accent { background: var(--accent); color: var(--ink); }
-  button.ghost { background: var(--card); border: 1px solid var(--line-strong); }
-  button.danger { background: #a8232a; color: #fff; border-color: #a8232a; }
-  .slots { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; }
-  .slot { display: grid; gap: 8px; padding: 10px; border-radius: 12px; background: var(--card); border: 1px solid var(--line); text-align: center; }
-  .slot span { font-size: 13px; color: var(--ink-muted); }
-  .slot button { min-height: 48px; font-size: 15px; }
-  .notice { margin: 0; padding: 12px 14px; border-radius: 12px; background: var(--inset); font-size: 14px; line-height: 1.5; color: var(--ink-soft); max-height: 32vh; overflow: auto; }
-  .share { display: block; margin-top: 10px; font-size: 15px; color: var(--ink-soft); text-decoration: underline; word-break: break-all; }
-  .conn { position: fixed; left: 0; right: 0; bottom: 0; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); background: #fbf2de; color: #8a5a00; font-weight: 700; text-align: center; font-size: 15px; }
+  .headline { font-size: clamp(18px, 3.2vw, 28px); font-weight: 700; margin: 0 0 6px; letter-spacing: -.015em; }
+  .sub { margin: 0; font-size: 14px; line-height: 1.45; color: var(--ink-muted); max-width: 44ch; }
+  .actions { display: grid; gap: 10px; align-content: start; }
+  .row { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+  button {
+    min-height: 52px; border-radius: 10px; padding: 12px 16px; font: inherit; font-size: 15px; font-weight: 650;
+    color: var(--ink); background: var(--inset); border: 1px solid var(--line-strong);
+    cursor: pointer; touch-action: manipulation; transition: opacity .15s ease, border-color .15s ease;
+  }
+  button:active:not(:disabled) { opacity: .82; }
+  button:disabled { opacity: .4; cursor: not-allowed; }
+  button.primary { background: var(--primary); color: var(--on-primary); border-color: var(--primary); }
+  button.accent { background: var(--accent); color: var(--ink); border-color: var(--primary); }
+  button.ghost { background: var(--card); color: var(--ink); border: 1px solid var(--line-strong); }
+  button.danger { background: var(--danger); color: var(--on-primary); border-color: var(--danger); }
+  .slots { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; }
+  .slot { display: grid; gap: 6px; padding: 8px; border-radius: 10px; background: var(--card); border: 1px solid var(--line); text-align: center; }
+  .slot span { font-size: 12px; color: var(--ink-muted); }
+  .slot button { min-height: 40px; font-size: 13px; padding: 8px 10px; }
+  .notice { margin: 0; padding: 10px 12px; border-radius: 10px; background: var(--card); border: 1px solid var(--line); font-size: 13px; line-height: 1.5; color: var(--ink-soft); max-height: 28vh; overflow: auto; }
+  .share { margin: 0; }
+  .share a {
+    display: flex; align-items: center; justify-content: center; min-height: 44px; padding: 10px 14px;
+    border-radius: 10px; border: 1px solid var(--line-strong); background: var(--card);
+    color: var(--primary); font-size: 14px; font-weight: 600; text-decoration: none;
+  }
+  .conn { position: fixed; left: 0; right: 0; bottom: 0; padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); background: #261e0d; color: #fbbf24; border-top: 1px solid #fbbf2444; font-weight: 650; text-align: center; font-size: 13px; }
   .conn[hidden] { display: none; }
-  .stream-warning { margin: 0; font-size: 14px; color: var(--danger, #a8232a); }
-  @media (min-width: 900px) { main { grid-template-columns: minmax(0, 1.35fr) minmax(320px, .65fr); grid-template-rows: minmax(0, 1fr); } .actions { align-content: end; overflow: auto; } }
+  .stream-warning { margin: 8px 0 0; font-size: 13px; color: var(--danger); }
+
+  /* Compact landscape phones: side-by-side so the camera stays tall and controls stay reachable */
+  @media (orientation: landscape) and (max-height: 540px) {
+    header { min-height: 42px; padding: 6px 92px 6px 14px; }
+    main { grid-template-columns: minmax(0, 1.35fr) minmax(220px, .8fr); grid-template-rows: minmax(0, 1fr); gap: 12px; padding: 10px 14px 12px; }
+    .actions { align-content: center; overflow-y: auto; }
+    .row { grid-template-columns: 1fr; }
+    button { min-height: 46px; font-size: 14px; }
+  }
+
+  /* Tablets and wide displays */
+  @media (min-width: 900px) {
+    main { grid-template-columns: minmax(0, 1.35fr) minmax(320px, .65fr); grid-template-rows: minmax(0, 1fr); padding: 16px 20px 20px; gap: 16px; }
+    .actions { align-content: center; overflow: auto; }
+  }
 </style>
 </head>
 <body>
@@ -106,8 +146,8 @@ function escapeHtml(value: string): string {
 }
 
 /**
- * The tablet's behaviour. Plain script so it runs from the booth's own origin with a strict
- * CSP; every command it can send is one the booth's command gate accepts for that stage.
+ * The tablet/phone behaviour. Plain script served from the booth's own origin with a strict CSP;
+ * every command it sends is one the booth's command gate accepts for that stage.
  */
 export const REMOTE_APP_JS = `(function () {
   'use strict';
@@ -151,13 +191,15 @@ export const REMOTE_APP_JS = `(function () {
 
   function render(viewData) {
     view = viewData;
-    document.documentElement.style.setProperty('--primary', viewData.primaryColor || '#1b1a17');
-    document.documentElement.style.setProperty('--accent', viewData.accentColor || '#eae7e0');
     el('event-name').textContent = viewData.eventName || 'Photo booth';
     var logo = el('logo');
     if (viewData.logoUrl) { logo.hidden = false; logo.src = viewData.logoUrl; } else { logo.hidden = true; logo.removeAttribute('src'); }
-    el('headline').textContent = viewData.stage === 'ready' ? (viewData.welcomeText || 'Ready when you are') : (viewData.stage === 'finished' ? (viewData.thankYouText || 'Thank you!') : (viewData.message || ''));
-    el('sub').textContent = viewData.stage === 'ready' || viewData.stage === 'finished' ? viewData.message : '';
+    var headline = viewData.stage === 'ready'
+      ? (viewData.welcomeText || 'Ready when you are')
+      : (viewData.stage === 'finished' ? (viewData.thankYouText || 'Your photos are ready') : (viewData.message || ''));
+    el('headline').textContent = headline;
+    var subText = viewData.stage === 'ready' || viewData.stage === 'finished' ? (viewData.message || '') : '';
+    el('sub').textContent = subText && subText !== headline ? subText : '';
     var counting = viewData.stage === 'capturing' && viewData.countdown !== null;
     renderCountdown(counting ? viewData.countdown : null);
     // Counting down, the number sits on the live picture: the scrim steps aside so the guest sees
@@ -176,7 +218,7 @@ export const REMOTE_APP_JS = `(function () {
       share.textContent = '';
       var link = document.createElement('a');
       link.href = viewData.shareUrl;
-      link.textContent = 'Open your photos';
+      link.textContent = 'Download photos';
       share.appendChild(link);
     } else { share.hidden = true; }
 
@@ -196,7 +238,7 @@ export const REMOTE_APP_JS = `(function () {
 
     var buttons = el('buttons');
     buttons.textContent = '';
-    if (viewData.stage === 'ready') buttons.appendChild(button('Start', 'primary', function () { send('start'); }));
+    if (viewData.stage === 'ready') buttons.appendChild(button('Start session', 'primary', function () { send('start'); }));
     if (viewData.stage === 'consent') buttons.appendChild(button('I agree · start', 'primary', function () { send('consent'); }));
     if (viewData.stage === 'review') buttons.appendChild(button('Use these photos', 'primary', function () { send('continue'); }));
     if (viewData.stage === 'finished') {
