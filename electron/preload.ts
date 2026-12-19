@@ -27,6 +27,9 @@ contextBridge.exposeInMainWorld('photobooth', {
   rotateRemoteLink: (): Promise<RemoteServerInfo> => ipcRenderer.invoke('remote:rotateLink'),
   publishRemoteView: (view: RemoteView): Promise<void> => ipcRenderer.invoke('remote:publish', view),
   sendRemoteFrame: (jpeg: Uint8Array): Promise<void> => ipcRenderer.invoke('remote:frame', jpeg),
+  setRemoteSlotPhoto: (slotNumber: number, jpeg: Uint8Array): Promise<void> => ipcRenderer.invoke('remote:setSlotPhoto', slotNumber, jpeg),
+  setRemoteFinishedPhoto: (jpeg: Uint8Array): Promise<void> => ipcRenderer.invoke('remote:setFinishedPhoto', jpeg),
+  clearRemoteMedia: (): Promise<void> => ipcRenderer.invoke('remote:clearMedia'),
   // The USB cable link (F22 extension): map the port with adb, then the device opens 127.0.0.1.
   getUsbLinkStatus: (): Promise<UsbLinkStatus | null> => ipcRenderer.invoke('usbLink:status'),
   connectUsbLink: (): Promise<UsbLinkStatus | null> => ipcRenderer.invoke('usbLink:connect'),

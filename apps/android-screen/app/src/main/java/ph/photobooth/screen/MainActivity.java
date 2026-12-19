@@ -2,6 +2,7 @@ package ph.photobooth.screen;
 
 import android.Manifest;
 import android.content.SharedPreferences;
+import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
@@ -12,6 +13,8 @@ import android.util.DisplayMetrics;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebResourceError;
@@ -24,6 +27,7 @@ import android.widget.FrameLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.activity.OnBackPressedCallback;
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.camera.core.CameraSelector;
@@ -54,21 +58,22 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * Boothwright guest screen for Android phones and tablets — connects via built-in CameraX QR scanner.
+ * Fullscreen landscape customer-facing Boothwright kiosk app for Android.
  *
- * <p>Uses CameraX + ZXing core directly (no legacy CaptureActivity, no Google Play Services, full
- * Android 7-15 compatibility). Scans the Boothwright QR code on local Wi-Fi and opens the full-screen
- * guest interface immediately.
+ * <p>First launch only: opens the built-in CameraX QR scanner to pair with the booth PC, persists
+ * {@code qr_setup_done = true} and {@code booth_url}, then releases the camera immediately. Every
+ * subsequent launch skips QR setup and goes straight to the booth Home screen with no customer-facing
+ * QR controls or back-navigation escape.
  */
 public class MainActivity extends AppCompatActivity {
 
     private static final String PREFS = "booth_screen_prefs";
+    private static final String KEY_QR_SETUP_DONE = "qr_setup_done";
     private static final String KEY_BOOTH_URL = "booth_url";
     private static final int BOOTH_PORT = 47626;
     private static final int REQ_CAMERA = 1001;
 
     private WebView webView;
-    private Button scanOverlayButton;
     private FrameLayout scannerLayer;
     private PreviewView previewView;
     private TextView scannerStatusText;
@@ -84,12 +89,23 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             WindowManager.LayoutParams lp = getWindow().getAttributes();
             lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
             getWindow().setAttributes(lp);
         }
+
+        // Prevent customers from navigating back to the QR setup screen or exiting the kiosk.
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                if (scannerLayer != null && scannerLayer.getVisibility() == View.VISIBLE && isQrSetupDone()) {
+                    closeScanner();
+                }
+            }
+        });
 
         cameraExecutor = Executors.newSingleThreadExecutor();
         qrReader = new MultiFormatReader();
@@ -104,9 +120,6 @@ public class MainActivity extends AppCompatActivity {
         root.addView(webView, new FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
 
-        scanOverlayButton = createOverlayButton("Scan QR", Gravity.TOP | Gravity.END, v -> requestAndOpenScanner());
-        root.addView(scanOverlayButton);
-
         scannerLayer = createScannerLayer();
         scannerLayer.setVisibility(View.GONE);
         root.addView(scannerLayer, new FrameLayout.LayoutParams(
@@ -115,12 +128,26 @@ public class MainActivity extends AppCompatActivity {
         setContentView(root);
         hideSystemBars();
 
-        String saved = getSharedPreferences(PREFS, MODE_PRIVATE).getString(KEY_BOOTH_URL, null);
-        if (isAllowedBoothUrl(saved)) {
+        SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        boolean setupDone = prefs.getBoolean(KEY_QR_SETUP_DONE, false);
+        String saved = prefs.getString(KEY_BOOTH_URL, null);
+        // Migrate existing installs that saved a valid URL before qr_setup_done existed.
+        if (!setupDone && isAllowedBoothUrl(saved)) {
+            prefs.edit().putBoolean(KEY_QR_SETUP_DONE, true).apply();
+            setupDone = true;
+        }
+
+        if (setupDone && isAllowedBoothUrl(saved)) {
             connectToBooth(saved);
         } else {
-            showConnectPage("Tap Scan Booth QR and point at the QR code shown in Boothwright (Sharing -> Tablet guest screen).", false);
+            showSetupPage("Scan the Boothwright QR code to connect this kiosk.", false);
+            requestAndOpenScanner();
         }
+    }
+
+    private boolean isQrSetupDone() {
+        SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        return prefs.getBoolean(KEY_QR_SETUP_DONE, false) && isAllowedBoothUrl(prefs.getString(KEY_BOOTH_URL, null));
     }
 
     private WebView createWebView() {
@@ -144,15 +171,9 @@ public class MainActivity extends AppCompatActivity {
             }
 
             @Override
-            @SuppressWarnings("deprecation")
-            public boolean shouldOverrideUrlLoading(WebView v, String target) {
-                return !isSameBoothOrigin(target);
-            }
-
-            @Override
             public void onReceivedError(WebView v, WebResourceRequest request, WebResourceError error) {
                 if (request != null && request.isForMainFrame()) {
-                    showConnectPage("Could not reach the photo booth. Make sure this device is on the same Wi-Fi, then retry or scan a new QR code.", true);
+                    showSetupPage("Cannot reach the photo booth on Wi-Fi. Check that the PC booth is running, then retry.", true);
                 }
             }
         });
@@ -168,64 +189,52 @@ public class MainActivity extends AppCompatActivity {
         layer.addView(previewView, new FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
 
-        // Responsive amber framing guide box that scales cleanly on phones and tablets in any orientation
         DisplayMetrics dm = getResources().getDisplayMetrics();
-        int guideSize = Math.max(dp(180), Math.min(dp(260), (int) (Math.min(dm.widthPixels, dm.heightPixels) * 0.56f)));
+        int guideSize = Math.max(dp(160), Math.min(dp(240), (int) (Math.min(dm.widthPixels, dm.heightPixels) * 0.56f)));
         View guide = new View(this);
         GradientDrawable guideBorder = new GradientDrawable();
         guideBorder.setColor(Color.TRANSPARENT);
         guideBorder.setCornerRadius(dp(14));
         guideBorder.setStroke(dp(3), Color.parseColor("#e5a93c"));
         guide.setBackground(guideBorder);
-        FrameLayout.LayoutParams guideParams = new FrameLayout.LayoutParams(guideSize, guideSize, Gravity.CENTER);
-        layer.addView(guide, guideParams);
+        layer.addView(guide, new FrameLayout.LayoutParams(guideSize, guideSize, Gravity.CENTER));
 
         scannerStatusText = new TextView(this);
-        scannerStatusText.setText("Point at the Boothwright QR code on your PC");
+        scannerStatusText.setText("Scan the Boothwright QR code on your PC");
         scannerStatusText.setTextColor(Color.parseColor("#f4f5f7"));
         scannerStatusText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         scannerStatusText.setPadding(dp(16), dp(8), dp(16), dp(8));
         GradientDrawable pillBg = new GradientDrawable();
-        pillBg.setColor(Color.parseColor("#cc14161b"));
+        pillBg.setColor(Color.parseColor("#d914161b"));
         pillBg.setCornerRadius(dp(20));
         scannerStatusText.setBackground(pillBg);
         FrameLayout.LayoutParams textParams = new FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-        textParams.setMargins(dp(16), 0, dp(16), dp(24));
+        textParams.setMargins(dp(16), 0, dp(16), dp(20));
         layer.addView(scannerStatusText, textParams);
 
-        Button cancelButton = createOverlayButton("Cancel", Gravity.TOP | Gravity.END, v -> closeScanner());
-        cancelButton.setAlpha(0.95f);
-        layer.addView(cancelButton);
+        Button cancelButton = new Button(this);
+        cancelButton.setText("Close");
+        cancelButton.setAllCaps(false);
+        cancelButton.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        cancelButton.setTextColor(Color.parseColor("#f4f5f7"));
+        cancelButton.setMinWidth(0);
+        cancelButton.setMinimumWidth(0);
+        cancelButton.setMinHeight(0);
+        cancelButton.setMinimumHeight(0);
+        GradientDrawable btnBg = new GradientDrawable();
+        btnBg.setColor(Color.parseColor("#d914161b"));
+        btnBg.setCornerRadius(dp(8));
+        btnBg.setStroke(dp(1), Color.parseColor("#3b4252"));
+        cancelButton.setBackground(btnBg);
+        cancelButton.setPadding(dp(12), dp(6), dp(12), dp(6));
+        FrameLayout.LayoutParams btnParams = new FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.END);
+        btnParams.setMargins(dp(12), dp(12), dp(12), dp(12));
+        cancelButton.setOnClickListener(v -> closeScanner());
+        layer.addView(cancelButton, btnParams);
 
         return layer;
-    }
-
-    private Button createOverlayButton(String label, int gravity, View.OnClickListener onClick) {
-        Button button = new Button(this);
-        button.setText(label);
-        button.setAllCaps(false);
-        button.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        button.setTextColor(Color.parseColor("#f4f5f7"));
-        button.setAlpha(0.84f);
-        button.setMinWidth(0);
-        button.setMinimumWidth(0);
-        button.setMinHeight(0);
-        button.setMinimumHeight(0);
-
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(Color.parseColor("#d914161b"));
-        bg.setCornerRadius(dp(8));
-        bg.setStroke(dp(1), Color.parseColor("#3b4252"));
-        button.setBackground(bg);
-        button.setPadding(dp(12), dp(6), dp(12), dp(6));
-
-        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, gravity);
-        params.setMargins(dp(12), dp(10), dp(12), dp(10));
-        button.setLayoutParams(params);
-        button.setOnClickListener(onClick);
-        return button;
     }
 
     private void requestAndOpenScanner() {
@@ -243,16 +252,15 @@ public class MainActivity extends AppCompatActivity {
             if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
                 openScanner();
             } else {
-                Toast.makeText(this, "Camera permission is required to scan the booth QR code.", Toast.LENGTH_LONG).show();
+                showSetupPage("Camera permission is needed to scan the setup QR code.", false);
             }
         }
     }
 
     private void openScanner() {
         scanHandled.set(false);
-        scannerStatusText.setText("Point at the Boothwright QR code on your PC");
+        scannerStatusText.setText("Scan the Boothwright QR code on your PC");
         scannerLayer.setVisibility(View.VISIBLE);
-        scanOverlayButton.setVisibility(View.GONE);
         hideSystemBars();
 
         try {
@@ -326,9 +334,9 @@ public class MainActivity extends AppCompatActivity {
                 onQrDecoded(decoded.getText().trim());
             }
         } catch (NotFoundException ignored) {
-            // Normal when no QR code is in frame.
+            // Normal while waiting for a QR code in frame.
         } catch (Throwable ignored) {
-            // Ignore transient frame decode issues.
+            // Ignore transient frame errors.
         } finally {
             qrReader.reset();
             image.close();
@@ -343,40 +351,44 @@ public class MainActivity extends AppCompatActivity {
         if (!scanHandled.compareAndSet(false, true)) return;
         runOnUiThread(() -> {
             closeScanner();
-            SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
-            prefs.edit().putString(KEY_BOOTH_URL, candidate).apply();
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                .putBoolean(KEY_QR_SETUP_DONE, true)
+                .putString(KEY_BOOTH_URL, candidate)
+                .apply();
             connectToBooth(candidate);
         });
     }
 
-    private void closeScanner() {
+    private void releaseCamera() {
         try {
             if (cameraProvider != null) {
                 cameraProvider.unbindAll();
             }
         } catch (Throwable ignored) {
         }
+    }
+
+    private void closeScanner() {
+        releaseCamera();
         scannerLayer.setVisibility(View.GONE);
-        if (lastUrl != null) {
-            scanOverlayButton.setVisibility(View.VISIBLE);
-        }
         hideSystemBars();
     }
 
     private void connectToBooth(String url) {
         lastUrl = url;
         activeBoothOrigin = originOf(url);
-        scanOverlayButton.setVisibility(View.VISIBLE);
+        webView.clearHistory();
         webView.loadUrl(url);
         hideSystemBars();
     }
 
-    private void showConnectPage(String message, boolean showRetry) {
-        scanOverlayButton.setVisibility(View.GONE);
+    private void showSetupPage(String message, boolean showRetry) {
         String retryHtml = showRetry
-            ? "<button class='sec' onclick='BoothApp.retry()'>Retry connection</button>"
+            ? "<button class='pri' onclick='BoothApp.retry()'>Retry connection</button>"
             : "";
-        String html = "<!doctype html><meta name=viewport content='width=device-width,initial-scale=1'>"
+        String scanClass = showRetry ? "sec" : "pri";
+        String scanLabel = showRetry ? "Re-scan QR" : "Scan Booth QR";
+        String html = "<!doctype html><meta name=viewport content='width=device-width,initial-scale=1,viewport-fit=cover'>"
             + "<style>"
             + "html,body{height:100%;margin:0;background:#0c0d10;color:#f4f5f7;font:15px system-ui,sans-serif;}"
             + "body{display:flex;align-items:center;justify-content:center;text-align:center;padding:24px;box-sizing:border-box;}"
@@ -388,11 +400,11 @@ public class MainActivity extends AppCompatActivity {
             + ".pri{background:#e5a93c;color:#111216;}"
             + ".sec{background:#1d2027;color:#f4f5f7;border:1px solid #3b4252;}"
             + "</style><main>"
-            + "<h1>Boothwright Screen</h1>"
+            + "<h1>Boothwright</h1>"
             + "<p>" + escapeHtml(message) + "</p>"
             + "<div class='actions'>"
-            + "<button class='pri' onclick='BoothApp.scanQr()'>Scan Booth QR</button>"
             + retryHtml
+            + "<button class='" + scanClass + "' onclick='BoothApp.scanQr()'>" + scanLabel + "</button>"
             + "</div></main>";
         webView.loadDataWithBaseURL(null, html, "text/html", "utf-8", null);
     }
@@ -474,26 +486,14 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onPause() {
         super.onPause();
-        if (scannerLayer != null && scannerLayer.getVisibility() == View.VISIBLE) {
-            try {
-                if (cameraProvider != null) cameraProvider.unbindAll();
-            } catch (Throwable ignored) {
-            }
-        }
+        releaseCamera();
     }
 
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        releaseCamera();
         if (cameraExecutor != null) cameraExecutor.shutdownNow();
-    }
-
-    @Override
-    @SuppressWarnings("deprecation")
-    public void onBackPressed() {
-        if (scannerLayer != null && scannerLayer.getVisibility() == View.VISIBLE) {
-            closeScanner();
-        }
     }
 
     @Override
@@ -502,9 +502,24 @@ public class MainActivity extends AppCompatActivity {
         hideSystemBars();
     }
 
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) hideSystemBars();
+    }
+
+    @SuppressWarnings("deprecation")
     private void hideSystemBars() {
-        getWindow().getDecorView().setSystemUiVisibility(
-            View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-                | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            WindowInsetsController controller = getWindow().getInsetsController();
+            if (controller != null) {
+                controller.hide(WindowInsets.Type.statusBars() | WindowInsets.Type.navigationBars());
+                controller.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+            }
+        } else {
+            getWindow().getDecorView().setSystemUiVisibility(
+                View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                    | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
+        }
     }
 }

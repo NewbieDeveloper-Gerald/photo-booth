@@ -6,13 +6,10 @@ export type AdminSecurityCardProps = {
   pinConfirm: string;
   currentPinDraft: string;
   pinError: string;
-  consentText: string;
   onPinDraftChange: (value: string) => void;
   onPinConfirmChange: (value: string) => void;
   onCurrentPinChange: (value: string) => void;
   onSavePin: () => void;
-  onConsentChange: (value: string) => void;
-  onConsentBlur: () => void;
   onLockGuestMode: () => void;
   onOpenHelp: () => void;
   onRequestExit: () => void;
@@ -28,13 +25,11 @@ export function AdminSecurityCard(props: AdminSecurityCardProps): React.JSX.Elem
         <label>Confirm PIN<input aria-label="Confirm admin PIN" type="password" inputMode="numeric" maxLength={12} autoComplete="new-password" value={props.pinConfirm} onChange={(e) => props.onPinConfirmChange(e.target.value.replace(/\D/g, ''))} /></label>
         <div className="admin-actions"><button type="button" onClick={props.onSavePin}>Save admin PIN</button></div>
       </> : <>
-        <h2>Admin PIN &amp; consent</h2>
+        <h2>Admin PIN</h2>
         <label>Current PIN<input aria-label="Current admin PIN" type="password" inputMode="numeric" maxLength={12} autoComplete="current-password" value={props.currentPinDraft} onChange={(e) => props.onCurrentPinChange(e.target.value.replace(/\D/g, ''))} /></label>
         <label>New PIN<input aria-label="Replacement admin PIN" type="password" inputMode="numeric" maxLength={12} autoComplete="new-password" value={props.pinDraft} onChange={(e) => props.onPinDraftChange(e.target.value.replace(/\D/g, ''))} /></label>
         <label>Confirm new PIN<input aria-label="Confirm replacement PIN" type="password" inputMode="numeric" maxLength={12} autoComplete="new-password" value={props.pinConfirm} onChange={(e) => props.onPinConfirmChange(e.target.value.replace(/\D/g, ''))} /></label>
         <div className="admin-actions"><button type="button" onClick={props.onSavePin}>Change admin PIN</button></div>
-        <label className="admin-full">Consent notice shown before every session<textarea aria-label="Consent notice wording" maxLength={1200} value={props.consentText} onChange={(e) => props.onConsentChange(e.target.value)} onBlur={props.onConsentBlur} /></label>
-        <p className="consent-retention-note">Booth-wide default. Events with custom consent wording override this.</p>
         <div className="admin-actions">
           <button type="button" onClick={props.onLockGuestMode}>Lock guest mode</button>
           <button type="button" className="secondary-button" onClick={props.onOpenHelp}>Keyboard shortcuts</button>

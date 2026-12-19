@@ -30,7 +30,6 @@ export type BoothFlowProps = {
   sessionId: string;
   gallery: BoothGalleryItem[];
   galleryBusy: boolean;
-  recentThumbs: string[];
   /** The phone-remote QR shown on START, when the operator has switched the remote on. */
   remoteQrUrl: string | null;
   menuOpen: boolean;
@@ -45,11 +44,12 @@ export type BoothFlowProps = {
   onCloseBrowse: () => void;
   onOpenSettings: () => void;
   onExit: () => void;
-  onOpenConsent: () => void;
+  /** Captured session photos shown on the Review screen for per-slot Retake or Keep. */
+  reviewPhotos?: Array<{ slotNumber: number; url: string }>;
+  onRetakeSlot?: (slotNumber: number) => void;
+  onContinueReview?: () => void;
   /** When false, hides Email and SMS link actions on Share and Browse screens. */
   sendLinkEnabled?: boolean;
-  /** When set, tapping the privacy footer shows a read-only notice instead of starting a session. */
-  consentNotice?: string;
   /** Optional look/filter picker rendered on the Template screen when enabled for the event. */
   filterPicker?: React.ReactNode;
   onBackTemplate?: () => void;
@@ -128,6 +128,7 @@ const SCREEN_TITLES: Record<BoothScreen, string> = {
   start: 'START',
   template: 'START · CHOOSE TEMPLATE',
   capture: 'START · PHOTO',
+  review: 'REVIEW',
   processing: 'PROCESSING',
   share: 'SHARE + PRINT',
   browse: 'BROWSE',
@@ -172,11 +173,9 @@ function BoothTitleBar({ screen, eventName, menuOpen, onToggleMenu, onClose }: T
 
 type StartScreenProps = {
   cameraReady: boolean;
-  recentThumbs: string[];
   /** The remote-control QR: scan it with a phone and the phone becomes the booth's screen. */
   remoteQrUrl: string | null;
   onStart: () => void;
-  onOpenConsent: () => void;
   message: string;
   captureMode: CaptureMode;
   onSelectCaptureMode?: (mode: CaptureMode) => void;
@@ -187,13 +186,6 @@ function StartScreen(props: StartScreenProps): React.JSX.Element {
     <div className="booth-body booth-start">
       {!props.cameraReady && (
         <div className="booth-standby"><strong>Waiting for the camera…</strong><span>Ask the operator to check it.</span></div>
-      )}
-      {props.recentThumbs.length > 0 && (
-        <div className="booth-recents" aria-label="Recent sessions">
-          {props.recentThumbs.slice(0, 3).map((url, index) => (
-            <img key={`${url.slice(-24)}-${index}`} src={url} alt="" />
-          ))}
-        </div>
       )}
       <div className="booth-start-center">
         {props.onSelectCaptureMode && (
@@ -227,9 +219,6 @@ function StartScreen(props: StartScreenProps): React.JSX.Element {
         </figure>
       )}
       {props.message && <p className="booth-message" role="alert">{props.message}</p>}
-      <button type="button" className="booth-consent" onClick={props.onOpenConsent}>
-        Photos are kept on this booth and shared only with your consent
-      </button>
     </div>
   );
 }
@@ -337,6 +326,67 @@ function CaptureScreen({ currentSlot, slotCount, capturedSlots, countdown, flash
       {poseCue && <p className="booth-pose-cue" aria-live="polite">{poseCue}</p>}
       {countdown !== null && <div className="booth-countdown" aria-live="assertive">{countdown}</div>}
       {flash && <div className="booth-flash" aria-hidden="true" />}
+    </div>
+  );
+}
+
+/** Review: show every photo taken in this session; tap any photo to Retake or Keep, then Done/Continue. */
+function BoothReviewScreen({
+  photos, busy, onRetakeSlot, onContinue,
+}: {
+  photos: Array<{ slotNumber: number; url: string }>;
+  busy: boolean;
+  onRetakeSlot?: (slotNumber: number) => void;
+  onContinue?: () => void;
+}): React.JSX.Element {
+  const [selected, setSelected] = useState<{ slotNumber: number; url: string } | null>(null);
+  return (
+    <div className="booth-body booth-review">
+      <h2 className="booth-heading">Review your photos</h2>
+      <div className="booth-review-grid">
+        {photos.map((photo) => (
+          <button
+            key={photo.slotNumber}
+            type="button"
+            className="booth-review-tile"
+            disabled={busy}
+            aria-label={`Review photo ${photo.slotNumber}`}
+            onClick={() => setSelected(photo)}
+          >
+            <img src={photo.url} alt={`Photo ${photo.slotNumber}`} />
+            <span className="booth-review-badge">Photo {photo.slotNumber}</span>
+          </button>
+        ))}
+      </div>
+      <div className="booth-review-footer">
+        <p className="booth-hint">Tap any photo to Retake or Keep</p>
+        <button type="button" className="booth-primary" disabled={busy || photos.length === 0} onClick={onContinue}>
+          Done / Continue
+        </button>
+      </div>
+      {selected && (
+        <div className="booth-dialog-backdrop" role="dialog" aria-modal="true" aria-label={`Photo ${selected.slotNumber} options`}>
+          <div className="booth-dialog booth-dialog-wide">
+            <h2>Photo {selected.slotNumber}</h2>
+            <img className="booth-dialog-photo" src={selected.url} alt={`Photo ${selected.slotNumber}`} />
+            <div className="booth-dialog-actions">
+              <button type="button" className="booth-secondary" onClick={() => setSelected(null)}>Keep</button>
+              <button
+                type="button"
+                className="booth-primary"
+                disabled={busy}
+                onClick={() => {
+                  const slotNumber = selected.slotNumber;
+                  setSelected(null);
+                  onRetakeSlot?.(slotNumber);
+                }}
+              >
+                Retake
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -473,7 +523,6 @@ function ShareScreen(props: ShareScreenProps): React.JSX.Element {
   return (
     <div className="booth-body booth-share">
       <div className="booth-timer" aria-hidden="true"><span style={{ width: `${percent}%` }} /></div>
-      {props.finishedUrl && <img className="booth-corner-thumb" src={props.finishedUrl} alt="Your finished print" />}
       <div className="booth-share-stage">
         {props.animationUrl && props.finishedUrl && (
           <div className="booth-preview-toggle" role="tablist" aria-label="Preview mode">
@@ -650,7 +699,6 @@ function BrowseScreen({ eventName, gallery, galleryBusy, busy, sendLinkEnabled, 
  */
 export function BoothFlow(props: BoothFlowProps): React.JSX.Element {
   const { screen } = props;
-  const [privacyOpen, setPrivacyOpen] = useState(false);
   const cameraVisible = screen === 'start' || screen === 'capture' || screen === 'template';
   const sendLinkEnabled = props.sendLinkEnabled ?? true;
   const mirrorPreview = props.mirrorPreview ?? true;
@@ -697,10 +745,8 @@ export function BoothFlow(props: BoothFlowProps): React.JSX.Element {
       {screen === 'start' && (
         <StartScreen
           cameraReady={props.cameraReady}
-          recentThumbs={props.recentThumbs}
           remoteQrUrl={props.remoteQrUrl}
           onStart={props.onStart}
-          onOpenConsent={() => { if (props.consentNotice) setPrivacyOpen(true); else props.onOpenConsent(); }}
           message={props.message}
           captureMode={props.captureMode ?? 'photo'}
           onSelectCaptureMode={props.onSelectCaptureMode}
@@ -725,6 +771,14 @@ export function BoothFlow(props: BoothFlowProps): React.JSX.Element {
           countdown={props.countdown}
           flash={props.flash}
           lastShotUrl={props.lastShotUrl}
+        />
+      )}
+      {screen === 'review' && (
+        <BoothReviewScreen
+          photos={props.reviewPhotos ?? []}
+          busy={props.busy}
+          onRetakeSlot={props.onRetakeSlot}
+          onContinue={props.onContinueReview}
         />
       )}
       {screen === 'processing' && <ProcessingScreen busy={props.busy} />}
@@ -762,17 +816,6 @@ export function BoothFlow(props: BoothFlowProps): React.JSX.Element {
           onPrint={props.onPrint}
           onSendLink={props.onSendLink}
         />
-      )}
-      {privacyOpen && props.consentNotice && (
-        <div className="booth-dialog-backdrop" role="dialog" aria-modal="true" aria-label="Privacy notice">
-          <div className="booth-dialog">
-            <h2>Privacy &amp; photo notice</h2>
-            <p className="booth-hint">{props.consentNotice}</p>
-            <div className="booth-dialog-actions">
-              <button type="button" className="booth-primary" onClick={() => setPrivacyOpen(false)}>Close</button>
-            </div>
-          </div>
-        </div>
       )}
     </div>
   );

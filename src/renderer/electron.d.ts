@@ -34,6 +34,9 @@ declare global {
       rotateRemoteLink(): Promise<RemoteServerInfo>;
       publishRemoteView(view: RemoteView): Promise<void>;
       sendRemoteFrame(jpeg: Uint8Array): Promise<void>;
+      setRemoteSlotPhoto(slotNumber: number, jpeg: Uint8Array): Promise<void>;
+      setRemoteFinishedPhoto(jpeg: Uint8Array): Promise<void>;
+      clearRemoteMedia(): Promise<void>;
       getUsbLinkStatus(): Promise<UsbLinkStatus | null>;
       connectUsbLink(): Promise<UsbLinkStatus | null>;
       disconnectUsbLink(): Promise<UsbLinkStatus | null>;

@@ -45,6 +45,9 @@ type Stream = {
 export type RemoteHub = {
   publish: (view: RemoteView) => void;
   pushFrame: (jpeg: Uint8Array) => void;
+  setSlotPhoto?: (slotNumber: number, jpeg: Uint8Array) => void;
+  setFinishedPhoto?: (jpeg: Uint8Array) => void;
+  clearSessionMedia?: () => void;
   onCommand: (listener: (command: RemoteCommand) => void) => void;
   clientCount: () => number;
   disconnectAll?: () => void;
@@ -74,6 +77,20 @@ export function createRemoteServer(options: RemoteServerOptions): Promise<Remote
   const listeners: Array<(command: RemoteCommand) => void> = [];
   let view: RemoteView | null = null;
   let lastFrame: Buffer | null = null;
+  const slotPhotos = new Map<number, Buffer>();
+  let finishedPhoto: Buffer | null = null;
+
+  const setSlotPhoto = (slotNumber: number, jpeg: Uint8Array): void => {
+    if (!Number.isInteger(slotNumber) || slotNumber < 1 || slotNumber > 12 || jpeg.length === 0) return;
+    slotPhotos.set(slotNumber, Buffer.from(jpeg));
+  };
+  const setFinishedPhoto = (jpeg: Uint8Array): void => {
+    finishedPhoto = jpeg.length > 0 ? Buffer.from(jpeg) : null;
+  };
+  const clearSessionMedia = (): void => {
+    slotPhotos.clear();
+    finishedPhoto = null;
+  };
 
   const removeClient = (client: Client): void => {
     if (clients.delete(client)) options.onClientsChanged?.(clients.size);
@@ -219,6 +236,20 @@ export function createRemoteServer(options: RemoteServerOptions): Promise<Remote
     response.setHeader('X-Content-Type-Options', 'nosniff');
     response.setHeader('Content-Security-Policy', "default-src 'self'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ws: wss:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'");
     if (url.pathname === `${prefix}/stream.mjpg`) { serveStream(request, response); return; }
+    const slotMatch = /^\/slot\/(\d+)\.jpg$/.exec(url.pathname.slice(prefix.length));
+    if (slotMatch) {
+      const photo = slotPhotos.get(Number(slotMatch[1]));
+      if (!photo) { response.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }).end('Not found'); return; }
+      response.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'no-store', 'Content-Length': String(photo.length) });
+      response.end(request.method === 'HEAD' ? undefined : photo);
+      return;
+    }
+    if (url.pathname === `${prefix}/finished.jpg`) {
+      if (!finishedPhoto) { response.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }).end('Not found'); return; }
+      response.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'no-store', 'Content-Length': String(finishedPhoto.length) });
+      response.end(request.method === 'HEAD' ? undefined : finishedPhoto);
+      return;
+    }
     if (url.pathname === `${prefix}/app.js`) {
       response.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-store' });
       response.end(request.method === 'HEAD' ? undefined : REMOTE_APP_JS);
@@ -265,6 +296,9 @@ export function createRemoteServer(options: RemoteServerOptions): Promise<Remote
         server,
         publish,
         pushFrame,
+        setSlotPhoto,
+        setFinishedPhoto,
+        clearSessionMedia,
         onCommand: (listener) => { listeners.push(listener); },
         clientCount: () => clients.size,
         disconnectAll,

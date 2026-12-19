@@ -33,7 +33,6 @@ function props(overrides: Partial<BoothFlowProps> = {}): BoothFlowProps {
     sessionId: 'session-1',
     gallery: [],
     galleryBusy: false,
-    recentThumbs: [],
     remoteQrUrl: null,
     menuOpen: false,
     onToggleMenu: vi.fn(),
@@ -47,7 +46,6 @@ function props(overrides: Partial<BoothFlowProps> = {}): BoothFlowProps {
     onCloseBrowse: vi.fn(),
     onOpenSettings: vi.fn(),
     onExit: vi.fn(),
-    onOpenConsent: vi.fn(),
     ...overrides,
   };
 }
@@ -254,5 +252,37 @@ describe('booth flow (six screens)', () => {
 
     fireEvent.click(screen.getByRole('tab', { name: 'Print' }));
     expect(screen.getByAltText('Your finished layout').getAttribute('src')).toBe('blob:finished');
+    expect(screen.queryByAltText('Your finished print')).toBeNull();
+  });
+
+  it('lets guests review photos, choose Retake or Keep per slot, and proceed with Done / Continue', () => {
+    const onRetakeSlot = vi.fn();
+    const onContinueReview = vi.fn();
+    render(
+      <BoothFlow
+        {...props({
+          screen: 'review',
+          reviewPhotos: [
+            { slotNumber: 1, url: 'blob:slot-1' },
+            { slotNumber: 2, url: 'blob:slot-2' },
+          ],
+          onRetakeSlot,
+          onContinueReview,
+        })}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Review photo 2' }));
+    expect(screen.getByRole('dialog', { name: 'Photo 2 options' })).toBeDefined();
+    fireEvent.click(screen.getByRole('button', { name: 'Keep' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(onRetakeSlot).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Review photo 1' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Retake' }));
+    expect(onRetakeSlot).toHaveBeenCalledWith(1);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Done / Continue' }));
+    expect(onContinueReview).toHaveBeenCalledTimes(1);
   });
 });

@@ -62,6 +62,9 @@ export async function startRemoteGuestService(options: {
   const hub: RemoteHub = {
     publish: (view) => server?.publish(view),
     pushFrame: (jpeg) => server?.pushFrame(jpeg),
+    setSlotPhoto: (slotNumber, jpeg) => server?.setSlotPhoto?.(slotNumber, jpeg),
+    setFinishedPhoto: (jpeg) => server?.setFinishedPhoto?.(jpeg),
+    clearSessionMedia: () => server?.clearSessionMedia?.(),
     onCommand,
     clientCount: () => server?.clientCount() ?? 0,
     disconnectAll: () => server?.disconnectAll?.(),

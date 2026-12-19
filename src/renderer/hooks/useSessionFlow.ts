@@ -59,7 +59,6 @@ type UseSessionFlowOptions = {
   setQueueWarning: (warning: string) => void;
   setAdminLocked: (locked: boolean) => void;
   setShowUnlock: (show: boolean) => void;
-  setConsentOpen: (open: boolean) => void;
   setBoothMenuOpen: (open: boolean) => void;
   setAttractVisible: (visible: boolean) => void;
   setGalleryBusy: (busy: boolean) => void;
@@ -79,7 +78,7 @@ export function useSessionFlow(options: UseSessionFlowOptions) {
     pinConfigured, adminLocked, layoutChoicesCount, shareTimerPaused, unfinishedSessions,
     loadLayoutDocument, sendPrintJob, onResetPrintJobId, refreshUnfinishedSessions, refreshUploadQueue,
     setEvent, setSelectedLayoutId, setStatus, setErrorMessage, setPrintStatus,
-    setQueueWarning, setConsentOpen,
+    setQueueWarning,
     setBoothMenuOpen, setAttractVisible, setGalleryBusy,
   } = options;
 
@@ -105,7 +104,9 @@ export function useSessionFlow(options: UseSessionFlowOptions) {
   const [photoPreviewUrl, setPhotoPreviewUrl] = useState('');
   const [reviewRecord, setReviewRecord] = useState<SessionRecord | null>(null);
   const [reviewImages, setReviewImages] = useState<ReviewImage[]>([]);
+  const [slotVersions, setSlotVersions] = useState<Record<number, number>>({});
   const [finalOutputUrl, setFinalOutputUrl] = useState('');
+  const [hasFinishedImage, setHasFinishedImage] = useState(false);
   const [animationUrl, setAnimationUrl] = useState('');
   const [animationNote, setAnimationNote] = useState('');
   const [shareUrl, setShareUrl] = useState('');
@@ -160,6 +161,7 @@ export function useSessionFlow(options: UseSessionFlowOptions) {
       for (const slot of record.slots) {
         if (!slot.photoId) continue;
         const bytes = await bridge.readOriginalPhoto(slot.photoId);
+        void bridge.setRemoteSlotPhoto(slot.slotNumber, bytes).catch(() => undefined);
         createdUrls.push({ slotNumber: slot.slotNumber, photoId: slot.photoId, url: URL.createObjectURL(bytesToJpegBlob(bytes)) });
       }
     } catch (error) {
@@ -186,6 +188,9 @@ export function useSessionFlow(options: UseSessionFlowOptions) {
     setSessionId('');
     setReviewRecord(null);
     setReviewImages([]);
+    setSlotVersions({});
+    setHasFinishedImage(false);
+    void window.photobooth?.clearRemoteMedia().catch(() => undefined);
     setShareUrl('');
     setShareQrDataUrl('');
     setShareStatus('');
@@ -321,7 +326,10 @@ export function useSessionFlow(options: UseSessionFlowOptions) {
         branding: { primaryColor: event.primaryColor, accentColor: event.accentColor, thankYouText: event.thankYouText, logoDataUrl: eventLogoDataUrl },
         photoFilter: record.filterId ?? sessionFilterId,
       });
-      const savedPath = await window.photobooth.saveSessionOutput(activeSessionId, await blobToBytes(blob), template.page.widthPx, template.page.heightPx);
+      const outputBytes = await blobToBytes(blob);
+      const savedPath = await window.photobooth.saveSessionOutput(activeSessionId, outputBytes, template.page.widthPx, template.page.heightPx);
+      void window.photobooth.setRemoteFinishedPhoto(outputBytes).catch(() => undefined);
+      setHasFinishedImage(true);
       void saveBoothThumbnail(savedPath, blob).catch(() => undefined);
       if (template.page.id === '2x6-strip') {
         try {
@@ -371,7 +379,10 @@ export function useSessionFlow(options: UseSessionFlowOptions) {
         photoFilter: nextFilterId,
       });
       if (sessionRunRef.current !== runId || filterRunRef.current !== filterRunId) return;
-      const savedPath = await window.photobooth.saveSessionOutput(activeSessionId, await blobToBytes(blob), template.page.widthPx, template.page.heightPx);
+      const outputBytes = await blobToBytes(blob);
+      const savedPath = await window.photobooth.saveSessionOutput(activeSessionId, outputBytes, template.page.widthPx, template.page.heightPx);
+      void window.photobooth.setRemoteFinishedPhoto(outputBytes).catch(() => undefined);
+      setHasFinishedImage(true);
       void saveBoothThumbnail(savedPath, blob).catch(() => undefined);
       if (template.page.id === '2x6-strip') {
         try {
@@ -398,6 +409,8 @@ export function useSessionFlow(options: UseSessionFlowOptions) {
     const original = await capturePhotoFrom({ device: camera, deviceId: selectedCameraId, video });
     const bytes = await blobToBytes(original.blob);
     const saved = await bridge.saveOriginalPhoto(activeSessionId, slotNumber, bytes, original.width, original.height);
+    void bridge.setRemoteSlotPhoto(slotNumber, bytes).catch(() => undefined);
+    setSlotVersions((current) => ({ ...current, [slotNumber]: (current[slotNumber] ?? 0) + 1 }));
     setCapturedSlots((current) => new Set(current).add(slotNumber));
     setPreviewImage(original.blob);
     setStatus(`Photo ${slotNumber} saved.`);
@@ -463,44 +476,28 @@ export function useSessionFlow(options: UseSessionFlowOptions) {
     if (!isBoomerang) await captureBurst(false);
     setCurrentSlot(0);
     resetActivity();
-    const { record, images } = await loadReviewSession(activeSessionId);
+    await loadReviewSession(activeSessionId);
     await refreshUnfinishedSessions();
-    if (adminLockedRef.current) {
-      setScreen('processing');
-      setStatus('Building your layout…');
-      await handleContinue(record, images);
-    } else {
-      setStatus('Review your photos');
-      setScreen('review');
-    }
+    setStatus('Review your photos');
+    setScreen('review');
   };
 
-  const handleStartSession = (startOptions?: { fromRemote?: boolean }): void => {
-    if (!pinConfigured) { setErrorMessage('Set an admin PIN before starting guest sessions.'); return; }
-    if (!cameraReady || !window.photobooth) {
-      setErrorMessage(!cameraReady ? 'Connect a camera before starting a session.' : 'Start a session in the desktop app.');
-      return;
-    }
-    if (unfinishedSessions.length > 0) { setErrorMessage('A session needs the operator. Please ask.'); return; }
-    setErrorMessage('');
-    setBoothMenuOpen(false);
-    // Remote tablets have no template carousel, and single-layout events skip the picker automatically.
-    if (adminLocked && !startOptions?.fromRemote && layoutChoicesCount > 1) setScreen('template');
-    else setConsentOpen(true);
-  };
-
-  const confirmConsentAndStart = async (): Promise<void> => {
-    setConsentOpen(false);
+  const startSessionWithLayout = async (layoutOverride?: string): Promise<void> => {
     if (!cameraReady || !window.photobooth || unfinishedSessions.length > 0) return;
+    const chosenLayoutId = layoutOverride ?? selectedLayoutId;
+    if (layoutOverride) setSelectedLayoutId(layoutOverride);
     sessionRunRef.current += 1;
     setBusy(true);
     setErrorMessage('');
     setCapturedSlots(new Set());
+    setSlotVersions({});
+    setHasFinishedImage(false);
+    void window.photobooth.clearRemoteMedia().catch(() => undefined);
     clearReviewUrls();
     try {
       if (!await window.photobooth.checkDiskSpace(Number(diskWarningGB))) return;
       activeModeRef.current = captureMode;
-      const created = await window.photobooth.createSession(selectedLayoutId, event?.filterChoiceEnabled ? selectedFilterId : undefined);
+      const created = await window.photobooth.createSession(chosenLayoutId, event?.filterChoiceEnabled ? selectedFilterId : undefined);
       const isBoomerang = captureMode === 'boomerang';
       const slotsToCapture = isBoomerang ? [1] : Array.from({ length: created.shots }, (_, index) => index + 1);
       setEvent(created.event);
@@ -514,6 +511,19 @@ export function useSessionFlow(options: UseSessionFlowOptions) {
       setScreen('ready');
       setErrorMessage(toErrorMessage(error, 'Could not start the session.'));
     } finally { setBusy(false); }
+  };
+
+  const handleStartSession = (startOptions?: { fromRemote?: boolean }): void => {
+    if (!pinConfigured) { setErrorMessage('Set an admin PIN before starting guest sessions.'); return; }
+    if (!cameraReady || !window.photobooth) {
+      setErrorMessage(!cameraReady ? 'Connect a camera before starting a session.' : 'Start a session in the desktop app.');
+      return;
+    }
+    if (unfinishedSessions.length > 0) { setErrorMessage('A session needs the operator. Please ask.'); return; }
+    setErrorMessage('');
+    setBoothMenuOpen(false);
+    if ((adminLocked || startOptions?.fromRemote) && layoutChoicesCount >= 1) setScreen('template');
+    else void startSessionWithLayout(selectedLayoutId);
   };
 
   const finishPendingRetake = async (activeSessionId: string, slot: SessionSlot): Promise<void> => {
@@ -600,29 +610,38 @@ export function useSessionFlow(options: UseSessionFlowOptions) {
     if (!canRetake(reviewRecord.retakeLimit, reviewRecord.retakesUsed)) return;
     setRetakeBusySlot(slot.slotNumber);
     setCurrentSlot(slot.slotNumber);
+    setScreen('capturing');
     setErrorMessage('');
     try {
       setStatus(`Get ready to retake photo ${slot.slotNumber}…`);
-      if (!await runCountdown(countdownSeconds)) return;
+      if (!await runCountdown(countdownSeconds)) { setScreen('review'); return; }
       const video = videoRef.current;
       if (!video || !currentStream.current) throw new Error('The camera is not ready for capture.');
+      setBoothFlash(true);
+      playShutterSound(soundEnabled);
       const original = await capturePhotoFrom({ device: camera, deviceId: selectedCameraId, video });
-      const pending = await bridge.saveRetakeOriginalPhoto(sessionId, slot.slotNumber, await blobToBytes(original.blob), original.width, original.height);
+      window.setTimeout(() => setBoothFlash(false), 180);
+      const retakeBytes = await blobToBytes(original.blob);
+      const pending = await bridge.saveRetakeOriginalPhoto(sessionId, slot.slotNumber, retakeBytes, original.width, original.height);
       await saveGuestDownloadCopy(bridge, pending.photoId, original.blob, { filter: reviewRecord.filterId ?? sessionFilterId, watermark: guestCopyWatermark() });
       setPreviewImage(original.blob);
       setStatus('Retake photo saved.');
       await bridge.commitRetake(sessionId, slot.slotNumber, pending.photoId);
+      void bridge.setRemoteSlotPhoto(slot.slotNumber, retakeBytes).catch(() => undefined);
+      setSlotVersions((current) => ({ ...current, [slot.slotNumber]: (current[slot.slotNumber] ?? 0) + 1 }));
       await loadReviewSession(sessionId);
       setStatus(`Photo ${slot.slotNumber} replaced · previous version saved`);
       resetActivity();
       await wait(700);
       setPhotoPreviewUrl((current) => { if (current) URL.revokeObjectURL(current); return ''; });
+      setScreen('review');
       await refreshUnfinishedSessions();
     } catch (error) {
       setErrorMessage(toErrorMessage(error, 'Retake failed. Your saved photos are safe.'));
+      setScreen('review');
       if (sessionId) await loadReviewSession(sessionId).catch(() => undefined);
       await refreshUnfinishedSessions();
-    } finally { setRetakeBusySlot(null); }
+    } finally { setRetakeBusySlot(null); setCurrentSlot(0); }
   };
 
   const handleRevert = async (slot: SessionSlot): Promise<void> => {
@@ -651,6 +670,9 @@ export function useSessionFlow(options: UseSessionFlowOptions) {
     releaseBurst();
     setReviewRecord(null);
     setReviewImages([]);
+    setSlotVersions({});
+    setHasFinishedImage(false);
+    void window.photobooth?.clearRemoteMedia().catch(() => undefined);
     setShareUrl('');
     setShareQrDataUrl('');
     setShareStatus('');
@@ -701,10 +723,10 @@ export function useSessionFlow(options: UseSessionFlowOptions) {
   return {
     screen, setScreen, sessionId, sessionShotCount, sessionFilterId, countdown, clearCountdown,
     capturedSlots, currentSlot, boothFlash, photoPreviewUrl,
-    reviewRecord, reviewImages, finalOutputUrl, animationUrl, animationNote,
+    reviewRecord, reviewImages, slotVersions, finalOutputUrl, hasFinishedImage, animationUrl, animationNote,
     shareUrl, shareStatus, setShareStatus, shareQrDataUrl, shareSecondsLeft,
     busy, setBusy, retakeBusySlot,
-    handleStartSession, confirmConsentAndStart, handleContinue, rerenderWithFilter,
+    handleStartSession, startSessionWithLayout, handleContinue, rerenderWithFilter,
     handleResumeSession, handleDiscardSession, handleRetake, handleRevert,
     abandonForIdle, returnToReady, handleDeleteSession,
   };

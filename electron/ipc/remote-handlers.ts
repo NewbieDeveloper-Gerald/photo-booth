@@ -4,10 +4,11 @@ import type { RemoteGuestService } from '../services/remote-service.js';
 import type { UsbLinkService } from '../../src/features/remote-guest/node.js';
 import type { RemoteView } from '../../src/shared/types/remote-guest.js';
 
-const STAGES = ['off', 'busy', 'ready', 'consent', 'capturing', 'review', 'finished', 'paused'];
-/** Allows event logo data URLs up to ~120 KB plus JSON state fields without silently dropping updates. */
+const STAGES = ['off', 'busy', 'ready', 'template', 'capturing', 'review', 'finished', 'paused'];
+/** Allows template layouts + JSON state fields without silently dropping updates. */
 const MAX_VIEW_BYTES = 160_000;
 const MAX_FRAME_BYTES = 2 * 1024 * 1024;
+const MAX_MEDIA_BYTES = 6 * 1024 * 1024;
 
 function isRemoteView(value: unknown): value is RemoteView {
   if (typeof value !== 'object' || value === null) return false;
@@ -50,6 +51,21 @@ export function registerRemoteHandlers({ getMainWindow }: IpcContext, remote: Re
     const frame = bytes instanceof Uint8Array ? bytes : bytes instanceof ArrayBuffer ? new Uint8Array(bytes) : null;
     if (!frame || frame.length === 0 || frame.length > MAX_FRAME_BYTES) return;
     remote.hub.pushFrame(frame);
+  });
+  ipcMain.handle('remote:setSlotPhoto', (_event, slotNumber: unknown, bytes: unknown) => {
+    if (!remote || typeof slotNumber !== 'number' || !Number.isInteger(slotNumber) || slotNumber < 1 || slotNumber > 12) return;
+    const photo = bytes instanceof Uint8Array ? bytes : bytes instanceof ArrayBuffer ? new Uint8Array(bytes) : null;
+    if (!photo || photo.length === 0 || photo.length > MAX_MEDIA_BYTES) return;
+    remote.hub.setSlotPhoto?.(slotNumber, photo);
+  });
+  ipcMain.handle('remote:setFinishedPhoto', (_event, bytes: unknown) => {
+    if (!remote) return;
+    const photo = bytes instanceof Uint8Array ? bytes : bytes instanceof ArrayBuffer ? new Uint8Array(bytes) : null;
+    if (!photo || photo.length === 0 || photo.length > MAX_MEDIA_BYTES) return;
+    remote.hub.setFinishedPhoto?.(photo);
+  });
+  ipcMain.handle('remote:clearMedia', () => {
+    remote?.hub.clearSessionMedia?.();
   });
   remote?.hub.onCommand((command) => {
     const window = getMainWindow();

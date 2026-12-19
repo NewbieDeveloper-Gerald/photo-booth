@@ -1,5 +1,5 @@
-/** The six guest screens the booth runs, in the order a guest meets them. */
-export type BoothScreen = 'start' | 'template' | 'capture' | 'processing' | 'share' | 'browse';
+/** The guest screens the booth runs, in the order a guest meets them. */
+export type BoothScreen = 'start' | 'template' | 'capture' | 'review' | 'processing' | 'share' | 'browse';
 
 /** A photo box as a percentage of the page, so one component can draw any page size. */
 export type BoothSlotBox = { x: number; y: number; width: number; height: number; slotNumber?: number };

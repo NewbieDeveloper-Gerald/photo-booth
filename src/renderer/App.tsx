@@ -15,7 +15,6 @@ import { AttractScreen } from './components/AttractScreen';
 import { CameraSettingsCard } from './components/CameraSettingsCard';
 import { CameraSourceCard } from './components/CameraSourceCard';
 import { ConfirmAction } from './components/ConfirmAction';
-import { ConsentDialog } from './components/ConsentDialog';
 import { EventSetupCard } from './components/EventSetupCard';
 import { ExitDialog } from './components/ExitDialog';
 import { FilterPicker } from './components/FilterPicker';
@@ -42,7 +41,7 @@ import { playShutterSound } from './lib/booth-audio';
 import { isTypingTarget, matchHotkey } from './lib/hotkeys';
 import { boothLayoutChoices } from './lib/offered-layouts';
 import { readPreference, savePreference } from './lib/preferences';
-import { DEFAULT_ACCENT_COLOR, DEFAULT_CONSENT_TEXT, DEFAULT_PRIMARY_COLOR, DEFAULT_THANK_YOU_TEXT, DEFAULT_WELCOME_TEXT } from '../shared/constants/branding-defaults';
+import { DEFAULT_ACCENT_COLOR, DEFAULT_PRIMARY_COLOR, DEFAULT_THANK_YOU_TEXT, DEFAULT_WELCOME_TEXT } from '../shared/constants/branding-defaults';
 import { MAX_DISK_WARNING_GB, PRINT_QUEUE_POLL_MS, UPLOAD_STATUS_POLL_MS } from '../shared/constants/limits';
 import { toErrorMessage } from '../shared/errors';
 import type { AdminPinAttempt } from '../shared/types/admin-pin';
@@ -132,8 +131,6 @@ export function App(): React.JSX.Element {
   const [pinConfirm, setPinConfirm] = useState('');
   const [currentPinDraft, setCurrentPinDraft] = useState('');
   const [pinError, setPinError] = useState('');
-  const [consentText, setConsentText] = useState(DEFAULT_CONSENT_TEXT);
-  const [consentOpen, setConsentOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [boothMenuOpen, setBoothMenuOpen] = useState(false);
   const [sharePromptOpen, setSharePromptOpen] = useState(false);
@@ -208,7 +205,7 @@ export function App(): React.JSX.Element {
     pinConfigured, adminLocked, layoutChoicesCount: layoutChoices.length, shareTimerPaused: sharePromptOpen, unfinishedSessions,
     loadLayoutDocument, sendPrintJob, onResetPrintJobId: resetPrintJobId, refreshUnfinishedSessions, refreshUploadQueue,
     setEvent, setSelectedLayoutId, setStatus, setErrorMessage, setPrintStatus,
-    setQueueWarning, setAdminLocked, setShowUnlock, setConsentOpen,
+    setQueueWarning, setAdminLocked, setShowUnlock,
     setBoothMenuOpen, setAttractVisible, setGalleryBusy,
   });
   clearCountdownRef.current = session.clearCountdown;
@@ -288,7 +285,7 @@ export function App(): React.JSX.Element {
     const initialize = async (): Promise<void> => {
       const [
         savedCamera, savedCountdown, savedNextCountdown, savedResolution, savedDiskWarning,
-        savedPrinter, savedDownloadBaseUrl, savedConsentText, savedSimulatedCamera,
+        savedPrinter, savedDownloadBaseUrl, savedSimulatedCamera,
         savedSound, savedMirror, savedGuide, savedLocalWifi,
       ] = await Promise.all([
         readPreference('selectedCameraId').catch(() => null),
@@ -298,7 +295,6 @@ export function App(): React.JSX.Element {
         readPreference('lowDiskWarningGB').catch(() => null),
         readPreference('selectedPrinterName').catch(() => null),
         readPreference('downloadBaseUrl').catch(() => null),
-        readPreference('consentText').catch(() => null),
         readPreference('simulatedCamera').catch(() => null),
         readPreference('soundEnabled').catch(() => null),
         readPreference('mirrorPreview').catch(() => null),
@@ -306,7 +302,6 @@ export function App(): React.JSX.Element {
         readPreference('localWifiShare').catch(() => null),
       ]);
       if (savedDownloadBaseUrl) setDownloadBaseUrl(savedDownloadBaseUrl);
-      if (savedConsentText) setConsentText(savedConsentText);
       if (savedSound === 'off') setSoundEnabled(false);
       if (savedMirror === 'off') setMirrorPreview(false);
       if (savedGuide === 'off') setFramingGuide(false);
@@ -368,7 +363,7 @@ export function App(): React.JSX.Element {
   useEffect(() => window.photobooth?.onExitRequested(() => { setExitPrompt(true); setExitPin(''); setPinError(''); }), []);
 
   const attractAllowed = session.screen === 'ready' && Boolean(event?.attractEnabled) && !attractVisible
-    && adminLocked && unfinishedSessions.length === 0 && !editorOpen && !consentOpen && !exitPrompt && !helpOpen;
+    && adminLocked && unfinishedSessions.length === 0 && !editorOpen && !exitPrompt && !helpOpen;
   useIdleTimeout({ timeoutMs: (event?.attractIdleSeconds ?? 60) * 1000, enabled: attractAllowed, onIdle: () => setAttractVisible(true) });
 
   const loadEventBrand = async (active: ActiveEvent): Promise<void> => {
@@ -706,33 +701,56 @@ export function App(): React.JSX.Element {
   const slotCount = session.sessionShotCount || event?.shots || 3;
   const isBusy = session.busy || session.screen === 'capturing' || session.retakeBusySlot !== null;
 
-  const effectiveConsentText = event?.consentText.trim() ? event.consentText : consentText;
+  const boothTemplates = useMemo(() => layoutChoices.flatMap((summary) => {
+    const document = layoutDocuments[summary.id];
+    return document ? [templateToBooth(document, event?.name ?? null)] : [];
+  }), [layoutChoices, layoutDocuments, event?.name]);
+
+  const remoteTemplates = useMemo(() => boothTemplates.map((tpl) => {
+    const summary = layoutChoices.find((choice) => choice.id === tpl.id);
+    const shots = summary?.shots ?? new Set(tpl.boxes.map((box, index) => box.slotNumber ?? index + 1)).size;
+    return {
+      id: tpl.id,
+      name: tpl.name,
+      shots,
+      pageLabel: tpl.pageLabel,
+      pageAspect: tpl.pageAspect,
+      boxes: tpl.boxes,
+    };
+  }), [boothTemplates, layoutChoices]);
 
   const remoteView = buildRemoteView({
-    boothScreen: (session.screen === 'capturing' || session.screen === 'processing') ? 'capturing' : session.screen === 'review' ? 'review' : session.screen === 'finished' ? 'finished' : 'ready',
+    boothScreen: session.screen === 'template' ? 'template'
+      : (session.screen === 'capturing' || session.screen === 'processing') ? 'capturing'
+        : session.screen === 'review' ? 'review'
+          : session.screen === 'finished' ? 'finished' : 'ready',
     operatorWorking: !adminLocked,
-    consentOpen,
     paused: Boolean(errorMessage),
     eventName: event?.name ?? '',
     welcomeText: event?.welcomeText ?? '',
     thankYouText: event?.thankYouText ?? '',
     primaryColor: event?.primaryColor ?? DEFAULT_PRIMARY_COLOR,
     accentColor: event?.accentColor ?? DEFAULT_ACCENT_COLOR,
-    logoUrl: eventLogoDataUrl && eventLogoDataUrl.length < 120_000 ? eventLogoDataUrl : '',
     layoutCount: layoutChoices.length,
+    templates: remoteTemplates,
+    selectedTemplateId: selectedLayoutId,
     shotCount: slotCount,
     currentShot: session.currentSlot,
     countdown: session.countdown,
-    slots: (session.reviewRecord?.slots ?? []).map((slot) => ({ slotNumber: slot.slotNumber, photoId: slot.photoId })),
+    slots: (session.reviewRecord?.slots ?? []).map((slot) => ({
+      slotNumber: slot.slotNumber,
+      photoId: slot.photoId,
+      version: session.slotVersions[slot.slotNumber] ?? 0,
+    })),
+    hasFinishedImage: session.hasFinishedImage,
     shareUrl: session.shareUrl,
-    consentText: effectiveConsentText,
     now: Date.now(),
   });
 
   const handleRemoteCommand = (command: RemoteCommand): void => {
     setAttractVisible(false);
     if (command.type === 'start') { session.handleStartSession({ fromRemote: true }); return; }
-    if (command.type === 'consent') { void session.confirmConsentAndStart(); return; }
+    if (command.type === 'selectTemplate') { void session.startSessionWithLayout(command.layoutId); return; }
     if (command.type === 'continue') { void session.handleContinue(); return; }
     if (command.type === 'done') { session.returnToReady(); return; }
     if (command.type === 'reprint') { void handleReprint(); return; }
@@ -805,12 +823,9 @@ export function App(): React.JSX.Element {
   const boothScreen = session.screen === 'ready' ? 'start'
     : session.screen === 'template' ? 'template'
       : session.screen === 'capturing' ? 'capture'
-        : session.screen === 'processing' ? 'processing'
-          : session.screen === 'browse' ? 'browse' : 'share';
-  const boothTemplates = useMemo(() => layoutChoices.flatMap((summary) => {
-    const document = layoutDocuments[summary.id];
-    return document ? [templateToBooth(document, event?.name ?? null)] : [];
-  }), [layoutChoices, layoutDocuments, event?.name]);
+        : session.screen === 'review' ? 'review'
+          : session.screen === 'processing' ? 'processing'
+            : session.screen === 'browse' ? 'browse' : 'share';
 
   const effectiveTab: OperatorTab = session.screen === 'ready' ? activeTab : 'studio';
 
@@ -867,13 +882,11 @@ export function App(): React.JSX.Element {
           sessionId={session.sessionId}
           gallery={gallery}
           galleryBusy={galleryBusy}
-          recentThumbs={gallery.slice(0, 3).map((item) => item.url)}
           remoteQrUrl={remoteQrUrl || null}
           menuOpen={boothMenuOpen}
           onToggleMenu={() => setBoothMenuOpen((open) => !open)}
           message={errorMessage}
           sendLinkEnabled={event?.sendLinkEnabled ?? true}
-          consentNotice={effectiveConsentText}
           captureMode={captureMode}
           onSelectCaptureMode={setCaptureMode}
           mirrorPreview={mirrorPreview}
@@ -881,10 +894,16 @@ export function App(): React.JSX.Element {
           framingAspect={framingAspect}
           maxPrintCopies={maxPrintCopies}
           animationUrl={session.animationUrl || null}
+          reviewPhotos={session.reviewImages}
+          onRetakeSlot={(slotNumber) => {
+            const slot = session.reviewRecord?.slots.find((candidate) => candidate.slotNumber === slotNumber);
+            if (slot) void session.handleRetake(slot);
+          }}
+          onContinueReview={() => void session.handleContinue()}
           filterPicker={event?.filterChoiceEnabled ? <FilterPicker selected={selectedFilterId} onSelect={setSelectedFilterId} disabled={isBusy || unfinishedSessions.length > 0} /> : undefined}
           shareFilterPicker={event?.filterChoiceEnabled && session.screen === 'finished' ? <FilterPicker selected={session.sessionFilterId} onSelect={handleFinishedFilterChange} disabled={session.busy} /> : undefined}
           onStart={() => session.handleStartSession()}
-          onNext={() => setConsentOpen(true)}
+          onNext={() => void session.startSessionWithLayout()}
           onBackTemplate={() => session.setScreen('ready')}
           onSharePromptChange={setSharePromptOpen}
           onDone={() => session.returnToReady()}
@@ -894,7 +913,6 @@ export function App(): React.JSX.Element {
           onCloseBrowse={() => { setBoothMenuOpen(false); session.setScreen('ready'); }}
           onOpenSettings={() => { setBoothMenuOpen(false); setShowUnlock(true); }}
           onExit={() => { setBoothMenuOpen(false); setExitPrompt(true); setExitPin(''); setPinError(''); }}
-          onOpenConsent={() => setConsentOpen(true)}
         /> : (<>
           {/* Keep the Studio pane mounted so the live <video> element never detaches across tab switches. */}
           <div className="tab-pane studio-desk" role="tabpanel" hidden={effectiveTab !== 'studio'}>
@@ -1100,16 +1118,10 @@ export function App(): React.JSX.Element {
                 pinConfirm={pinConfirm}
                 currentPinDraft={currentPinDraft}
                 pinError={pinError}
-                consentText={consentText}
                 onPinDraftChange={setPinDraft}
                 onPinConfirmChange={setPinConfirm}
                 onCurrentPinChange={setCurrentPinDraft}
                 onSavePin={() => void savePin()}
-                onConsentChange={setConsentText}
-                onConsentBlur={() => void savePreference('consentText', consentText).then(() => setPinError('')).catch(async (error: unknown) => {
-                  setPinError(toErrorMessage(error, 'Could not save consent text.'));
-                  setConsentText((await readPreference('consentText').catch(() => null)) || DEFAULT_CONSENT_TEXT);
-                })}
                 onLockGuestMode={lockGuestMode}
                 onOpenHelp={() => setHelpOpen(true)}
                 onRequestExit={() => { setExitPrompt(true); setExitPin(''); setPinError(''); }} />}
@@ -1153,16 +1165,10 @@ export function App(): React.JSX.Element {
                   pinConfirm={pinConfirm}
                   currentPinDraft={currentPinDraft}
                   pinError={pinError}
-                  consentText={consentText}
                   onPinDraftChange={setPinDraft}
                   onPinConfirmChange={setPinConfirm}
                   onCurrentPinChange={setCurrentPinDraft}
                   onSavePin={() => void savePin()}
-                  onConsentChange={setConsentText}
-                  onConsentBlur={() => void savePreference('consentText', consentText).then(() => setPinError('')).catch(async (error: unknown) => {
-                    setPinError(toErrorMessage(error, 'Could not save consent text.'));
-                    setConsentText((await readPreference('consentText').catch(() => null)) || DEFAULT_CONSENT_TEXT);
-                  })}
                   onLockGuestMode={lockGuestMode}
                   onOpenHelp={() => setHelpOpen(true)}
                   onRequestExit={() => { setExitPrompt(true); setExitPin(''); setPinError(''); }} />
@@ -1192,7 +1198,6 @@ export function App(): React.JSX.Element {
             onDelete={window.photobooth ? (targetSession) => void handleDeleteGallerySession(targetSession) : undefined}
           />
         </>)}
-        {consentOpen && <ConsentDialog text={event?.consentText.trim() ? event.consentText : consentText} onDecline={() => setConsentOpen(false)} onAccept={() => void session.confirmConsentAndStart()} />}
         {helpOpen && <HotkeyHelp onClose={() => setHelpOpen(false)} />}
         {exitPrompt && <ExitDialog pin={exitPin} error={pinError} onPinChange={setExitPin} onCancel={() => { setExitPrompt(false); setExitPin(''); setPinError(''); }} onSubmit={() => void submitExit()} />}
         {!adminLocked && queueWarning && <p className="camera-error" role="alert"><span>{queueWarning}</span><button type="button" onClick={() => setQueueWarning('')}>Dismiss</button></p>}
