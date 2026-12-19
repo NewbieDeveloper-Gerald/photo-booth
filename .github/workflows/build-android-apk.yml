@@ -30,7 +30,13 @@ jobs:
 
       - name: Build Debug APK
         working-directory: apps/android-screen
-        run: gradle :app:assembleDebug --no-daemon
+        run: |
+          set -o pipefail
+          gradle :app:assembleDebug --no-daemon --stacktrace 2>&1 | tee /tmp/gradle-build.log || {
+            ERR=$(grep -E "error:|FAILURE:|What went wrong:|Execution failed" /tmp/gradle-build.log | head -n 15 | tr '\n' ' ')
+            echo "::error::Gradle failed: $ERR"
+            exit 1
+          }
 
       - name: Copy APK to friendly filename
         run: cp apps/android-screen/app/build/outputs/apk/debug/app-debug.apk BoothScreen-debug.apk
