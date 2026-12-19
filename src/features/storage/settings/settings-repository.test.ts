@@ -54,4 +54,22 @@ describe('booth settings', () => {
     expect(() => writeBoothSetting(directory, 'downloadBaseUrl', 'http://photos.example.com')).toThrow(/HTTPS/);
     expect(() => readBoothSetting(directory, 'adminPin')).toThrow('Unsupported setting');
   });
+
+  it('stores and validates between-shot countdown and boolean toggle settings', () => {
+    const directory = createDataDirectory();
+    writeBoothSetting(directory, 'nextShotCountdown', '1');
+    expect(readBoothSetting(directory, 'nextShotCountdown')).toBe('1');
+    writeBoothSetting(directory, 'nextShotCountdown', '10');
+    expect(readBoothSetting(directory, 'nextShotCountdown')).toBe('10');
+    expect(() => writeBoothSetting(directory, 'nextShotCountdown', '0')).toThrow('Between-shot countdown must be from 1 to 10 seconds');
+    expect(() => writeBoothSetting(directory, 'nextShotCountdown', '11')).toThrow('Between-shot countdown must be from 1 to 10 seconds');
+
+    for (const key of ['soundEnabled', 'mirrorPreview', 'framingGuide', 'localWifiShare'] as const) {
+      writeBoothSetting(directory, key, 'on');
+      expect(readBoothSetting(directory, key)).toBe('on');
+      writeBoothSetting(directory, key, 'off');
+      expect(readBoothSetting(directory, key)).toBe('off');
+      expect(() => writeBoothSetting(directory, key, 'true')).toThrow('Toggle setting must be on or off');
+    }
+  });
 });

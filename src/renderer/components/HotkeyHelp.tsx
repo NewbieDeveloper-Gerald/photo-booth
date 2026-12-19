@@ -14,7 +14,6 @@ export function HotkeyHelp({ onClose }: HotkeyHelpProps): React.JSX.Element {
   return (
     <div className="dialog-backdrop" role="dialog" aria-modal="true" aria-label="Keyboard shortcuts and PIN help">
       <div className="hotkey-help">
-        <p className="eyebrow">OPERATOR HELP</p>
         <h2>Keyboard shortcuts</h2>
         <p className="hotkey-hint">Every shortcut needs Ctrl and Shift together, so guests cannot trigger one by accident.</p>
         <ul className="hotkey-list">

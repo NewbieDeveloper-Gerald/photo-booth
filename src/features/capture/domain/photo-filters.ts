@@ -17,6 +17,8 @@ export const PHOTO_FILTERS: PhotoFilterOption[] = [
   { id: 'mono', label: 'Black & white', description: 'Greyscale with a little extra contrast.', swatch: ['#2f3542', '#e8e8ee'] },
   { id: 'warm', label: 'Warm', description: 'Golden skin tones and a softer sky.', swatch: ['#a8622a', '#f3c98b'] },
   { id: 'beauty', label: 'Beauty', description: 'Soft-focus smoothing with a gentle lift.', swatch: ['#b98a86', '#fbe3dc'] },
+  { id: 'vintage', label: 'Vintage', description: 'Muted film tones with gentle fade.', swatch: ['#6b5b4d', '#e4d5c3'] },
+  { id: 'vivid', label: 'Vivid', description: 'Punchy studio colour and crisp contrast.', swatch: ['#2563eb', '#f59e0b'] },
 ];
 
 const FILTER_IDS: PhotoFilterId[] = PHOTO_FILTERS.map((filter) => filter.id);
@@ -45,6 +47,8 @@ const PASSES: Record<PhotoFilterId, FilterPass[]> = {
     { filter: 'brightness(1.05) saturate(1.05)', alpha: 1 },
     { filter: 'blur(6px)', alpha: 0.35 },
   ],
+  vintage: [{ filter: 'sepia(0.28) contrast(0.94) brightness(1.04) saturate(0.82)', alpha: 1 }],
+  vivid: [{ filter: 'saturate(1.32) contrast(1.08) brightness(1.02)', alpha: 1 }],
 };
 
 export function filterPasses(id: PhotoFilterId): FilterPass[] {
@@ -63,6 +67,8 @@ export function cssPhotoFilter(id: PhotoFilterId): string {
     case 'mono': return 'grayscale(1) contrast(1.06)';
     case 'warm': return 'sepia(0.32) saturate(1.22) brightness(1.04)';
     case 'beauty': return 'brightness(1.05) saturate(1.05) blur(0.6px)';
+    case 'vintage': return 'sepia(0.28) contrast(0.94) brightness(1.04) saturate(0.82)';
+    case 'vivid': return 'saturate(1.32) contrast(1.08) brightness(1.02)';
     default: return 'none';
   }
 }

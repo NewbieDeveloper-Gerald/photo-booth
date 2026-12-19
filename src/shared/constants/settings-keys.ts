@@ -7,6 +7,11 @@ export const BOOTH_SETTING_KEYS = [
   'selectedPrinterName',
   'downloadBaseUrl',
   'consentText',
+  'nextShotCountdown',
+  'soundEnabled',
+  'mirrorPreview',
+  'framingGuide',
+  'localWifiShare',
   /** 'on' puts the shipped test camera in the camera list, so a booth can be rehearsed without hardware. */
   'simulatedCamera',
 ] as const;

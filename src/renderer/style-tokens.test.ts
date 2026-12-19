@@ -63,13 +63,13 @@ describe('booth theme tokens', () => {
     expect(failures).toEqual([]);
   });
 
-  it('keeps text readable on the accent and on the dark stage', () => {
+  it('keeps text readable on the accent and on the darkroom stage', () => {
     expect(contrast(tokens.get('--on-accent')!, tokens.get('--accent')!)).toBeGreaterThanOrEqual(4.5);
     expect(contrast(tokens.get('--on-stage')!, tokens.get('--stage')!)).toBeGreaterThanOrEqual(4.5);
-    // The stage is a photo well, not a surface: it stays dark in a light theme, and the page ink
-    // must not be used on it.
-    expect(luminance(tokens.get('--stage')!)).toBeLessThan(0.1);
-    expect(luminance(tokens.get('--page')!)).toBeGreaterThan(0.8);
+    expect(contrast(tokens.get('--danger-ink')!, tokens.get('--danger')!)).toBeGreaterThanOrEqual(4.5);
+    // Both the optical stage and the darkroom studio canvas stay dark for dim event venues.
+    expect(luminance(tokens.get('--stage')!)).toBeLessThan(0.05);
+    expect(luminance(tokens.get('--page')!)).toBeLessThan(0.08);
   });
 
   it('keeps the booth screens readable in the dark', () => {

@@ -25,5 +25,18 @@ describe('App minimalist tabbed workspace', () => {
 
     fireEvent.click(screen.getByRole('tab', { name: 'Hardware' }));
     expect(screen.getByRole('heading', { name: 'Hardware' })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Studio' }));
+    expect(screen.getByRole('radio', { name: 'Photo' }).getAttribute('aria-checked')).toBe('true');
+    fireEvent.click(screen.getByRole('radio', { name: 'Boomerang' }));
+    expect(screen.getByRole('radio', { name: 'Boomerang' }).getAttribute('aria-checked')).toBe('true');
+
+    fireEvent.click(screen.getByRole('button', { name: /mirror on/i }));
+    expect(video.className).toContain('unmirrored');
+
+    fireEvent.click(screen.getByRole('button', { name: /^gallery/i }));
+    expect(screen.getByRole('dialog', { name: 'Session gallery' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog', { name: 'Session gallery' })).toBeNull();
   });
 });

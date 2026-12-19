@@ -14,7 +14,6 @@ export function LayoutPicker({ choices, selectedId, onSelect, disabled = false }
   if (choices.length < 2) return null;
   return (
     <section className="layout-picker" aria-label="Choose a layout">
-      <p className="eyebrow">STEP 1 · PICK YOUR PRINT</p>
       <h2>Choose your layout</h2>
       <div className="layout-picker-grid" role="radiogroup" aria-label="Available layouts">
         {choices.map(({ summary, document }) => {

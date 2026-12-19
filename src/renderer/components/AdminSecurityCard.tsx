@@ -22,14 +22,12 @@ export function AdminSecurityCard(props: AdminSecurityCardProps): React.JSX.Elem
   return (
     <section className="admin-security-card admin-setup" aria-label="Operator security">
       {!props.pinConfigured ? <>
-        <p className="eyebrow">FIRST-TIME SETUP</p>
         <h2>Create admin PIN</h2>
         <p className="consent-retention-note">Set a 6–12 digit PIN before starting guest sessions. Keep it private.</p>
         <label>New PIN<input aria-label="New admin PIN" type="password" inputMode="numeric" maxLength={12} autoComplete="new-password" value={props.pinDraft} onChange={(e) => props.onPinDraftChange(e.target.value.replace(/\D/g, ''))} /></label>
         <label>Confirm PIN<input aria-label="Confirm admin PIN" type="password" inputMode="numeric" maxLength={12} autoComplete="new-password" value={props.pinConfirm} onChange={(e) => props.onPinConfirmChange(e.target.value.replace(/\D/g, ''))} /></label>
         <div className="admin-actions"><button type="button" onClick={props.onSavePin}>Save admin PIN</button></div>
       </> : <>
-        <p className="eyebrow">OPERATOR ACCESS</p>
         <h2>Admin PIN &amp; consent</h2>
         <label>Current PIN<input aria-label="Current admin PIN" type="password" inputMode="numeric" maxLength={12} autoComplete="current-password" value={props.currentPinDraft} onChange={(e) => props.onCurrentPinChange(e.target.value.replace(/\D/g, ''))} /></label>
         <label>New PIN<input aria-label="Replacement admin PIN" type="password" inputMode="numeric" maxLength={12} autoComplete="new-password" value={props.pinDraft} onChange={(e) => props.onPinDraftChange(e.target.value.replace(/\D/g, ''))} /></label>

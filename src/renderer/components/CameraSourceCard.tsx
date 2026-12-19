@@ -29,7 +29,7 @@ export function CameraSourceCard({ status, selectedCameraId, busy = false, onRef
   return (
     <section className="recovery-card camera-source-card" aria-label="Camera source">
       <div>
-        <p className="eyebrow">CAMERA SOURCE</p>
+        <h3>Camera source</h3>
         <strong>{sourceLabel}</strong>
         <span>
           {available

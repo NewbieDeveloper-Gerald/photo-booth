@@ -28,7 +28,7 @@ export function RemoteGuestCard({ info, onToggle, onRotate, busy = false, error 
   return (
     <section className="recovery-card remote-card" aria-label="Tablet guest screen">
       <div>
-        <p className="eyebrow">TABLET GUEST SCREEN</p>
+        <h3>Tablet guest screen</h3>
         <strong>{enabled ? 'Open on a tablet on the same Wi-Fi' : 'Tablet screen is off'}</strong>
         <span>
           {enabled

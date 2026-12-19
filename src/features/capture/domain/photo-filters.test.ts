@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   PHOTO_FILTERS, cssPhotoFilter, drawFiltered, filterPasses, isPhotoFilterId, photoFilterLabel,
 } from './photo-filters';
+import { CAPTURE_MODES, isCaptureMode } from '../../../shared/types/capture-mode';
 
 /** jsdom has no canvas, so the drawing is checked through a recording 2D context. */
 function context(): { ctx: CanvasRenderingContext2D; draws: Array<{ filter: string; alpha: number }>; clipped: number[][] } {
@@ -24,11 +25,17 @@ function context(): { ctx: CanvasRenderingContext2D; draws: Array<{ filter: stri
 }
 
 describe('photo filters (F20)', () => {
-  it('offers the three looks plus the original, in guest order', () => {
-    expect(PHOTO_FILTERS.map((filter) => filter.id)).toEqual(['none', 'mono', 'warm', 'beauty']);
-    expect(PHOTO_FILTERS.map((filter) => filter.label)).toEqual(['Original', 'Black & white', 'Warm', 'Beauty']);
+  it('offers the looks plus the original, in guest order', () => {
+    expect(PHOTO_FILTERS.map((filter) => filter.id)).toEqual(['none', 'mono', 'warm', 'beauty', 'vintage', 'vivid']);
+    expect(PHOTO_FILTERS.map((filter) => filter.label)).toEqual([
+      'Original', 'Black & white', 'Warm', 'Beauty', 'Vintage', 'Vivid',
+    ]);
     expect(photoFilterLabel('warm')).toBe('Warm');
+    expect(photoFilterLabel('vintage')).toBe('Vintage');
+    expect(photoFilterLabel('vivid')).toBe('Vivid');
     expect(isPhotoFilterId('mono')).toBe(true);
+    expect(isPhotoFilterId('vintage')).toBe(true);
+    expect(isPhotoFilterId('vivid')).toBe(true);
     expect(isPhotoFilterId('sepia')).toBe(false);
     expect(isPhotoFilterId(null)).toBe(false);
   });
@@ -41,7 +48,13 @@ describe('photo filters (F20)', () => {
     const beauty = filterPasses('beauty');
     expect(beauty).toHaveLength(2);
     expect(beauty[1]).toEqual({ filter: 'blur(6px)', alpha: 0.35 });
-    expect(() => filterPasses('vintage' as never)).toThrow(/Unknown photo filter/);
+    expect(filterPasses('vintage')).toEqual([
+      { filter: 'sepia(0.28) contrast(0.94) brightness(1.04) saturate(0.82)', alpha: 1 },
+    ]);
+    expect(filterPasses('vivid')).toEqual([
+      { filter: 'saturate(1.32) contrast(1.08) brightness(1.02)', alpha: 1 },
+    ]);
+    expect(() => filterPasses('neon' as never)).toThrow(/Unknown photo filter/);
   });
 
   it('draws the original once, untouched', () => {
@@ -79,5 +92,18 @@ describe('photo filters (F20)', () => {
     expect(cssPhotoFilter('mono')).toBe('grayscale(1) contrast(1.06)');
     expect(cssPhotoFilter('warm')).toContain('sepia(0.32)');
     expect(cssPhotoFilter('beauty')).toContain('blur(0.6px)');
+    expect(cssPhotoFilter('vintage')).toBe('sepia(0.28) contrast(0.94) brightness(1.04) saturate(0.82)');
+    expect(cssPhotoFilter('vivid')).toBe('saturate(1.32) contrast(1.08) brightness(1.02)');
+  });
+});
+
+describe('capture modes', () => {
+  it('defines the three capture modes and validates mode values', () => {
+    expect(CAPTURE_MODES.map((mode) => mode.id)).toEqual(['photo', 'gif', 'boomerang']);
+    expect(isCaptureMode('photo')).toBe(true);
+    expect(isCaptureMode('gif')).toBe(true);
+    expect(isCaptureMode('boomerang')).toBe(true);
+    expect(isCaptureMode('video')).toBe(false);
+    expect(isCaptureMode(null)).toBe(false);
   });
 });

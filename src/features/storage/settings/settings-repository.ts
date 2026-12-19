@@ -5,12 +5,20 @@ import { openDatabase } from '../database/connection';
 export type { BoothSettingKey } from '../../../shared/constants/settings-keys';
 
 const COUNTDOWN_PATTERN = /^(?:[3-9]|10)$/;
+const NEXT_SHOT_COUNTDOWN_PATTERN = /^(?:[1-9]|10)$/;
+const TOGGLE_SETTING_KEYS: readonly BoothSettingKey[] = ['soundEnabled', 'mirrorPreview', 'framingGuide', 'localWifiShare'];
 const CAMERA_RESOLUTIONS = ['best', '1280x720', '1920x1080', '3840x2160'];
 const DISK_WARNING_PATTERN = /^(?:\d{1,4})(?:\.\d{1,2})?$/;
 
 function assertValidValue(key: BoothSettingKey, value: string): void {
   if (value.length > MAX_SETTING_VALUE_LENGTH && key !== 'consentText') throw new Error('Invalid setting');
   if (key === 'countdownSeconds' && !COUNTDOWN_PATTERN.test(value)) throw new Error('Countdown must be from 3 to 10 seconds');
+  if (key === 'nextShotCountdown' && !NEXT_SHOT_COUNTDOWN_PATTERN.test(value)) {
+    throw new Error('Between-shot countdown must be from 1 to 10 seconds');
+  }
+  if (TOGGLE_SETTING_KEYS.includes(key) && value !== 'on' && value !== 'off') {
+    throw new Error('Toggle setting must be on or off');
+  }
   if (key === 'cameraResolution' && !CAMERA_RESOLUTIONS.includes(value)) throw new Error('Unsupported camera resolution');
   if (key === 'lowDiskWarningGB' && (!DISK_WARNING_PATTERN.test(value) || Number(value) > MAX_DISK_WARNING_GB)) {
     throw new Error(`Disk warning threshold must be between 0 and ${MAX_DISK_WARNING_GB} GB`);

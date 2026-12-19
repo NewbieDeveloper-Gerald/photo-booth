@@ -55,7 +55,7 @@ export function AttractScreen({ event, logoDataUrl, slides, layouts, onStart }: 
       </div>
       <div className="attract-copy">
         {logoDataUrl && <img className="attract-logo" src={logoDataUrl} alt="" />}
-        <p className="eyebrow" style={{ color: event.accentColor }}>{event.name}</p>
+        <p className="attract-event" style={{ color: event.accentColor }}>{event.name}</p>
         <h1>{event.welcomeText || 'Frame the moment.'}</h1>
         <p className="attract-invite">Touch to start</p>
         <p className="attract-hint">Tap anywhere to open the booth</p>

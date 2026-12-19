@@ -68,7 +68,7 @@ declare global {
       selectActiveEvent(eventId: string): Promise<ActiveEvent>;
       chooseEventLogo(eventId: string): Promise<string | null>;
       getEventLogoDataUrl(eventId: string): Promise<string | null>;
-      createShareLink(sessionId: string): Promise<{ url: string; expiresAt: string }>;
+      createShareLink(sessionId: string): Promise<{ url: string; expiresAt: string; local?: boolean }>;
       sendSessionLink(sessionId: string, channel: LinkChannel, target: string): Promise<SendLinkOutcome>;
       listAttractMedia(eventId: string): Promise<AttractMedia[]>;
       addAttractMedia(eventId: string): Promise<AttractMedia[]>;

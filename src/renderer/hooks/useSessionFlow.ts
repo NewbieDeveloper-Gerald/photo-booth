@@ -7,10 +7,12 @@ import { decideAutoPrint } from '../../features/printing';
 import { CAPTURE_REVIEW_PAUSE_MS, SESSION_IDLE_TIMEOUT_MS } from '../../shared/constants/limits';
 import { blobToBytes, bytesToJpegBlob } from '../../shared/dom/blob';
 import { toErrorMessage } from '../../shared/errors';
+import type { CaptureMode } from '../../shared/types/capture-mode';
 import type { ActiveEvent } from '../../shared/types/event';
 import type { SessionRecord, SessionSlot, UnfinishedSession } from '../../shared/types/session';
 import { SHARE_SECONDS } from '../booth/BoothFlow';
 import { buildBoomerangGif, buildSlideshowGif } from '../lib/animation-builder';
+import { playCountdownBeep, playShutterSound, playSuccessChime } from '../lib/booth-audio';
 import { makeBoothThumbnail } from '../lib/booth-thumbnail';
 import { saveGuestDownloadCopy, type GuestCopyWatermark } from '../lib/guest-download-copy';
 import { loadImageElement } from '../lib/load-image';
@@ -31,7 +33,11 @@ type UseSessionFlowOptions = {
   eventLogoDataUrl: string | null;
   selectedLayoutId: string;
   selectedFilterId: PhotoFilterId;
+  captureMode?: CaptureMode;
   countdownSeconds: number;
+  nextShotCountdown?: number;
+  soundEnabled?: boolean;
+  localWifiShare?: boolean;
   diskWarningGB: string;
   downloadBaseUrl: string;
   selectedPrinterName: string;
@@ -41,7 +47,7 @@ type UseSessionFlowOptions = {
   shareTimerPaused: boolean;
   unfinishedSessions: UnfinishedSession[];
   loadLayoutDocument: (templateId: string) => Promise<TemplateDocument>;
-  sendPrintJob: (sessionId: string) => Promise<void>;
+  sendPrintJob: (sessionId: string, copies?: number) => Promise<void>;
   onResetPrintJobId: () => void;
   refreshUnfinishedSessions: () => Promise<void>;
   refreshUploadQueue: () => Promise<void>;
@@ -67,7 +73,9 @@ export function useSessionFlow(options: UseSessionFlowOptions) {
   const {
     camera, selectedCameraId, cameraReady, videoRef, currentStream,
     event, eventLogoDataUrl, selectedLayoutId, selectedFilterId,
-    countdownSeconds, diskWarningGB, downloadBaseUrl, selectedPrinterName,
+    captureMode = 'photo', countdownSeconds, nextShotCountdown = 3,
+    soundEnabled = true, localWifiShare = true,
+    diskWarningGB, downloadBaseUrl, selectedPrinterName,
     pinConfigured, adminLocked, layoutChoicesCount, shareTimerPaused, unfinishedSessions,
     loadLayoutDocument, sendPrintJob, onResetPrintJobId, refreshUnfinishedSessions, refreshUploadQueue,
     setEvent, setSelectedLayoutId, setStatus, setErrorMessage, setPrintStatus,
@@ -83,6 +91,8 @@ export function useSessionFlow(options: UseSessionFlowOptions) {
   const adminLockedRef = useRef(adminLocked);
   adminLockedRef.current = adminLocked;
   const sessionRunRef = useRef(0);
+  const filterRunRef = useRef(0);
+  const activeModeRef = useRef<CaptureMode>('photo');
 
   const [screen, setScreen] = useState<BoothAppScreen>('ready');
   const [sessionId, setSessionId] = useState('');
@@ -165,6 +175,7 @@ export function useSessionFlow(options: UseSessionFlowOptions) {
 
   const abandonForIdle = useCallback(async (activeSessionId: string): Promise<void> => {
     sessionRunRef.current += 1;
+    activeModeRef.current = 'photo';
     sequenceCancelled.current = true;
     cancelCountdown.current?.();
     setCountdown(null);
@@ -198,11 +209,12 @@ export function useSessionFlow(options: UseSessionFlowOptions) {
     setPhotoPreviewUrl((current) => { if (current) URL.revokeObjectURL(current); return URL.createObjectURL(blob); });
   };
 
-  const runCountdown = async (): Promise<boolean> => {
+  const runCountdown = async (seconds: number): Promise<boolean> => {
     sequenceCancelled.current = false;
-    for (let remaining = countdownSeconds; remaining >= 1; remaining -= 1) {
+    for (let remaining = seconds; remaining >= 1; remaining -= 1) {
       if (sequenceCancelled.current) return false;
       setCountdown(remaining);
+      playCountdownBeep(remaining, soundEnabled);
       await new Promise<void>((resolve) => {
         const timer = window.setTimeout(() => { cancelCountdown.current = null; resolve(); }, 1000);
         cancelCountdown.current = () => { window.clearTimeout(timer); cancelCountdown.current = null; resolve(); };
@@ -218,9 +230,9 @@ export function useSessionFlow(options: UseSessionFlowOptions) {
     return { logo, logoWidth: logo.naturalWidth, logoHeight: logo.naturalHeight, settings: { position: event.watermarkPosition, scalePercent: event.watermarkScalePercent, opacity: event.watermarkOpacity } };
   };
 
-  const captureBurst = async (): Promise<void> => {
+  const captureBurst = async (force = false): Promise<void> => {
     releaseBurst();
-    if (!wantsBoomerang(event?.animatedOutput ?? 'none')) return;
+    if (!force && !wantsBoomerang(event?.animatedOutput ?? 'none')) return;
     const video = videoRef.current;
     if (!video || !video.videoWidth) return;
     const size = { width: 320, height: Math.max(1, Math.round((video.videoHeight / video.videoWidth) * 320)) };
@@ -294,15 +306,15 @@ export function useSessionFlow(options: UseSessionFlowOptions) {
       setShareUrl('');
       setShareQrDataUrl('');
       onResetPrintJobId();
-      if (downloadBaseUrl) {
+      if (downloadBaseUrl || localWifiShare) {
         try {
           const link = await window.photobooth.createShareLink(activeSessionId);
           nextShareUrl = link.url;
           qrDataUrl = await QRCode.toDataURL(link.url, { width: 256, margin: 1, errorCorrectionLevel: 'Q' });
           setShareQrDataUrl(qrDataUrl);
-          setShareStatus(`Link expires ${new Date(link.expiresAt).toLocaleDateString()}`);
+          setShareStatus(link.local ? 'Scan on event Wi-Fi to download' : `Link expires ${new Date(link.expiresAt).toLocaleDateString()}`);
         } catch (error) { setShareStatus(toErrorMessage(error, 'QR downloads are not available.')); }
-      } else setShareStatus('Set the public HTTPS download URL in the Sharing tab to enable QR downloads.');
+      } else setShareStatus('Enable local Wi-Fi QR or set an HTTPS URL in Sharing to generate QR downloads.');
       const runId = sessionRunRef.current;
       const blob = await renderTemplateLayout(window.photobooth, record, template, {
         eventName: event.name, qrDataUrl: qrDataUrl || undefined,
@@ -324,10 +336,16 @@ export function useSessionFlow(options: UseSessionFlowOptions) {
       setFinalOutputUrl((current) => { if (current) URL.revokeObjectURL(current); return URL.createObjectURL(blob); });
       setStatus(`Finished layout saved · ${savedPath}`);
       setScreen('finished');
+      playSuccessChime(soundEnabled);
       const autoPrint = decideAutoPrint(event, selectedPrinterName);
       if (autoPrint.shouldPrint) await sendPrintJob(activeSessionId);
       else setPrintStatus(autoPrint.status);
-      await saveAnimationFor(activeSessionId, event.animatedOutput, runId, (imagesOverride ?? reviewImages).map((image) => image.url));
+      const effectiveAnimatedOutput: AnimatedOutput = activeModeRef.current === 'boomerang'
+        ? 'boomerang'
+        : activeModeRef.current === 'gif'
+          ? 'gif'
+          : event.animatedOutput;
+      await saveAnimationFor(activeSessionId, effectiveAnimatedOutput, runId, (imagesOverride ?? reviewImages).map((image) => image.url));
     } catch (error) {
       setErrorMessage(toErrorMessage(error, 'Could not build the finished layout. Your photos are safe.'));
       if (adminLockedRef.current) setScreen('ready');
@@ -335,36 +353,102 @@ export function useSessionFlow(options: UseSessionFlowOptions) {
     finally { setBusy(false); }
   };
 
-  const saveCapturedSlot = async (activeSessionId: string, slotNumber: number, filterId: PhotoFilterId): Promise<void> => {
+  const rerenderWithFilter = async (nextFilterId: PhotoFilterId): Promise<void> => {
+    const activeSessionId = reviewRecord?.id ?? sessionId;
+    if (screen !== 'finished' || !reviewRecord || !activeSessionId || !event || !window.photobooth) return;
+    const runId = sessionRunRef.current;
+    const filterRunId = ++filterRunRef.current;
+    setSessionFilterId(nextFilterId);
+    setBusy(true);
+    setErrorMessage('');
+    setStatus('Applying filter…');
+    try {
+      const template = await loadLayoutDocument(reviewRecord.layoutId);
+      const blob = await renderTemplateLayout(window.photobooth, reviewRecord, template, {
+        eventName: event.name,
+        qrDataUrl: shareQrDataUrl || undefined,
+        branding: { primaryColor: event.primaryColor, accentColor: event.accentColor, thankYouText: event.thankYouText, logoDataUrl: eventLogoDataUrl },
+        photoFilter: nextFilterId,
+      });
+      if (sessionRunRef.current !== runId || filterRunRef.current !== filterRunId) return;
+      const savedPath = await window.photobooth.saveSessionOutput(activeSessionId, await blobToBytes(blob), template.page.widthPx, template.page.heightPx);
+      void saveBoothThumbnail(savedPath, blob).catch(() => undefined);
+      if (template.page.id === '2x6-strip') {
+        try {
+          const sheet = await composeStripCutSheet(blob, template.page.widthPx, template.page.heightPx);
+          await window.photobooth.savePrintSheet(activeSessionId, await blobToBytes(sheet.blob), sheet.width, sheet.height);
+        } catch { /* the strip still prints on its own */ }
+      }
+      if (sessionRunRef.current !== runId || filterRunRef.current !== filterRunId) return;
+      setFinalOutputUrl((current) => { if (current) URL.revokeObjectURL(current); return URL.createObjectURL(blob); });
+      setStatus(`Filter updated · ${savedPath}`);
+    } catch (error) {
+      if (sessionRunRef.current === runId && filterRunRef.current === filterRunId) {
+        setErrorMessage(toErrorMessage(error, 'Could not apply the selected filter.'));
+      }
+    } finally {
+      if (filterRunRef.current === filterRunId) setBusy(false);
+    }
+  };
+
+  const saveCapturedSlot = async (activeSessionId: string, slotNumber: number, filterId: PhotoFilterId): Promise<{ blob: Blob; bytes: Uint8Array; width: number; height: number }> => {
     const bridge = window.photobooth;
     const video = videoRef.current;
     if (!bridge || !video || !currentStream.current) throw new Error('The camera is not ready for capture.');
     const original = await capturePhotoFrom({ device: camera, deviceId: selectedCameraId, video });
-    const saved = await bridge.saveOriginalPhoto(activeSessionId, slotNumber, await blobToBytes(original.blob), original.width, original.height);
+    const bytes = await blobToBytes(original.blob);
+    const saved = await bridge.saveOriginalPhoto(activeSessionId, slotNumber, bytes, original.width, original.height);
     setCapturedSlots((current) => new Set(current).add(slotNumber));
     setPreviewImage(original.blob);
     setStatus(`Photo ${slotNumber} saved.`);
     await saveGuestDownloadCopy(bridge, saved.photoId, original.blob, { filter: filterId, watermark: guestCopyWatermark() });
+    return { blob: original.blob, bytes, width: original.width, height: original.height };
   };
 
-  const captureSlots = async (activeSessionId: string, slots: number[], totalSlots: number, filterId: PhotoFilterId): Promise<void> => {
+  const captureSlots = async (activeSessionId: string, slots: number[], totalSlots: number, filterId: PhotoFilterId, sessionTotalSlots = totalSlots): Promise<void> => {
     sequenceCancelled.current = false;
     setScreen('capturing');
-    for (const slotNumber of slots) {
+    const mode = activeModeRef.current;
+    const isBoomerang = mode === 'boomerang';
+    for (let index = 0; index < slots.length; index += 1) {
+      const slotNumber = slots[index]!;
       if (sequenceCancelled.current) return;
       // Keep multi-shot sessions (e.g. 6 × 10 s) from triggering the idle abandonment timer mid-shoot.
       resetActivity();
       setCurrentSlot(slotNumber);
-      setStatus(`Get ready for photo ${slotNumber} of ${totalSlots}…`);
-      if (!await runCountdown()) return;
+      setStatus(isBoomerang ? 'Get ready for boomerang…' : `Get ready for photo ${slotNumber} of ${totalSlots}…`);
+      const shotSeconds = isBoomerang
+        ? Math.min(countdownSeconds, 3)
+        : index === 0
+          ? countdownSeconds
+          : mode === 'gif'
+            ? Math.min(nextShotCountdown, 2)
+            : nextShotCountdown;
+      if (!await runCountdown(shotSeconds)) return;
       try {
         setBoothFlash(true);
-        await saveCapturedSlot(activeSessionId, slotNumber, filterId);
+        playShutterSound(soundEnabled);
+        const captured = await saveCapturedSlot(activeSessionId, slotNumber, filterId);
         window.setTimeout(() => setBoothFlash(false), 180);
-        setStatus(`Photo ${slotNumber} saved`);
-        await wait(CAPTURE_REVIEW_PAUSE_MS);
-        if (sequenceCancelled.current) return;
-        setPhotoPreviewUrl((current) => { if (current) URL.revokeObjectURL(current); return ''; });
+        if (isBoomerang) {
+          setStatus('Capturing boomerang burst…');
+          await captureBurst(true);
+          // Fill remaining template slots with the hero frame so SQLite marks the session completed.
+          const bridge = window.photobooth;
+          if (bridge) {
+            for (let extraSlot = slotNumber + 1; extraSlot <= sessionTotalSlots; extraSlot += 1) {
+              const extraSaved = await bridge.saveOriginalPhoto(activeSessionId, extraSlot, captured.bytes, captured.width, captured.height);
+              await saveGuestDownloadCopy(bridge, extraSaved.photoId, captured.blob, { filter: filterId, watermark: guestCopyWatermark() });
+            }
+          }
+          if (sequenceCancelled.current) return;
+          setPhotoPreviewUrl((current) => { if (current) URL.revokeObjectURL(current); return ''; });
+        } else {
+          setStatus(`Photo ${slotNumber} saved`);
+          await wait(CAPTURE_REVIEW_PAUSE_MS);
+          if (sequenceCancelled.current) return;
+          setPhotoPreviewUrl((current) => { if (current) URL.revokeObjectURL(current); return ''; });
+        }
       } catch (error) {
         sequenceCancelled.current = true;
         setCountdown(null);
@@ -376,7 +460,7 @@ export function useSessionFlow(options: UseSessionFlowOptions) {
         return;
       }
     }
-    await captureBurst();
+    if (!isBoomerang) await captureBurst(false);
     setCurrentSlot(0);
     resetActivity();
     const { record, images } = await loadReviewSession(activeSessionId);
@@ -415,14 +499,17 @@ export function useSessionFlow(options: UseSessionFlowOptions) {
     clearReviewUrls();
     try {
       if (!await window.photobooth.checkDiskSpace(Number(diskWarningGB))) return;
+      activeModeRef.current = captureMode;
       const created = await window.photobooth.createSession(selectedLayoutId, event?.filterChoiceEnabled ? selectedFilterId : undefined);
+      const isBoomerang = captureMode === 'boomerang';
+      const slotsToCapture = isBoomerang ? [1] : Array.from({ length: created.shots }, (_, index) => index + 1);
       setEvent(created.event);
       setSessionId(created.sessionId);
-      setSessionShotCount(created.shots);
+      setSessionShotCount(slotsToCapture.length);
       setSessionFilterId(created.filterId);
       setScreen('capturing');
       resetActivity();
-      await captureSlots(created.sessionId, Array.from({ length: created.shots }, (_, index) => index + 1), created.shots, created.filterId);
+      await captureSlots(created.sessionId, slotsToCapture, slotsToCapture.length, created.filterId, created.shots);
     } catch (error) {
       setScreen('ready');
       setErrorMessage(toErrorMessage(error, 'Could not start the session.'));
@@ -441,6 +528,7 @@ export function useSessionFlow(options: UseSessionFlowOptions) {
     setBusy(true);
     setErrorMessage('');
     sequenceCancelled.current = false;
+    activeModeRef.current = 'photo';
     try {
       const saved = await bridge.loadSession(unfinished.id);
       setSessionId(saved.id);
@@ -515,7 +603,7 @@ export function useSessionFlow(options: UseSessionFlowOptions) {
     setErrorMessage('');
     try {
       setStatus(`Get ready to retake photo ${slot.slotNumber}…`);
-      if (!await runCountdown()) return;
+      if (!await runCountdown(countdownSeconds)) return;
       const video = videoRef.current;
       if (!video || !currentStream.current) throw new Error('The camera is not ready for capture.');
       const original = await capturePhotoFrom({ device: camera, deviceId: selectedCameraId, video });
@@ -552,6 +640,7 @@ export function useSessionFlow(options: UseSessionFlowOptions) {
 
   const returnToReady = useCallback((statusOverride?: string): void => {
     sessionRunRef.current += 1;
+    activeModeRef.current = 'photo';
     sequenceCancelled.current = true;
     cancelCountdown.current?.();
     setCountdown(null);
@@ -610,12 +699,12 @@ export function useSessionFlow(options: UseSessionFlowOptions) {
   };
 
   return {
-    screen, setScreen, sessionId, sessionShotCount, countdown, clearCountdown,
+    screen, setScreen, sessionId, sessionShotCount, sessionFilterId, countdown, clearCountdown,
     capturedSlots, currentSlot, boothFlash, photoPreviewUrl,
     reviewRecord, reviewImages, finalOutputUrl, animationUrl, animationNote,
     shareUrl, shareStatus, setShareStatus, shareQrDataUrl, shareSecondsLeft,
     busy, setBusy, retakeBusySlot,
-    handleStartSession, confirmConsentAndStart, handleContinue,
+    handleStartSession, confirmConsentAndStart, handleContinue, rerenderWithFilter,
     handleResumeSession, handleDiscardSession, handleRetake, handleRevert,
     abandonForIdle, returnToReady, handleDeleteSession,
   };

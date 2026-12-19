@@ -69,7 +69,6 @@ export function CameraSettingsCard({ camera, deviceId, simulatedEnabled, busy, o
     <section className="camera-settings-card" aria-label="Camera settings">
       <div className="camera-settings-heading">
         <div>
-          <p className="eyebrow">CAMERA HOST</p>
           <h3>DSLR settings</h3>
         </div>
         <span className={`host-state ${state}`}>{state === 'ready' ? 'Host ready' : state === 'missing' ? 'Host missing' : state === 'restarting' ? 'Reconnecting' : 'Checking…'}</span>

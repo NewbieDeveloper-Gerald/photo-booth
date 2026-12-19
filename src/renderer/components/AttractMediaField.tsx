@@ -23,7 +23,7 @@ export function AttractMediaField({ media, busy = false, disabled = false, onAdd
     <div className="attract-field">
       <div className="attract-field-heading">
         <div>
-          <p className="eyebrow">ATTRACT SCREEN</p>
+          <h3>Attract screen</h3>
           <p className="gallery-hint">
             {media.length === 0
               ? "Without photos or a video the idle loop shows this event's layouts."

@@ -166,4 +166,93 @@ describe('booth flow (six screens)', () => {
     const bar = container.querySelector('.booth-timer span') as HTMLElement;
     expect(bar.style.width).toBe('50%');
   });
+
+  it('switches capture mode between Photo, GIF and Boomerang on Start', () => {
+    const onSelectCaptureMode = vi.fn();
+    render(<BoothFlow {...props({ screen: 'start', captureMode: 'photo', onSelectCaptureMode })} />);
+
+    const group = screen.getByRole('radiogroup', { name: 'Capture mode' });
+    expect(group).toBeDefined();
+    expect(screen.getByRole('radio', { name: /Photo/ }).getAttribute('aria-checked')).toBe('true');
+
+    fireEvent.click(screen.getByRole('radio', { name: /GIF/ }));
+    expect(onSelectCaptureMode).toHaveBeenCalledWith('gif');
+
+    fireEvent.click(screen.getByRole('radio', { name: /Boomerang/ }));
+    expect(onSelectCaptureMode).toHaveBeenCalledWith('boomerang');
+  });
+
+  it('applies mirrorPreview, liveFilterCss and framing guide to the live camera preview', () => {
+    const { container, rerender } = render(
+      <BoothFlow {...props({ screen: 'start', mirrorPreview: false, liveFilterCss: 'grayscale(1)', framingAspect: 1.5 })} />,
+    );
+    const video = container.querySelector('video') as HTMLVideoElement;
+    expect(video.className).toContain('unmirrored');
+    expect(video.style.filter).toBe('grayscale(1)');
+    const guide = container.querySelector('.booth-framing-guide') as HTMLElement;
+    expect(guide).not.toBeNull();
+    expect(guide.style.aspectRatio).toBe('1.5');
+
+    rerender(<BoothFlow {...props({ screen: 'share', mirrorPreview: true, liveFilterCss: 'none', framingAspect: 1.5 })} />);
+    expect(container.querySelector('.booth-framing-guide')).toBeNull();
+  });
+
+  it('shows GET READY and SMILE! pose cues during the countdown', () => {
+    const { rerender } = render(<BoothFlow {...props({ screen: 'capture', countdown: 3 })} />);
+    expect(screen.getByText('GET READY')).toBeDefined();
+
+    rerender(<BoothFlow {...props({ screen: 'capture', countdown: 1 })} />);
+    expect(screen.getByText('SMILE!')).toBeDefined();
+
+    rerender(<BoothFlow {...props({ screen: 'capture', countdown: null })} />);
+    expect(screen.queryByText('GET READY')).toBeNull();
+    expect(screen.queryByText('SMILE!')).toBeNull();
+  });
+
+  it('steps print copies up to maxPrintCopies on Share and resets on a new session', () => {
+    const onPrint = vi.fn();
+    const { rerender } = render(
+      <BoothFlow {...props({ screen: 'share', sessionId: 'session-1', finishedUrl: 'blob:finished', maxPrintCopies: 3, onPrint })} />,
+    );
+
+    const dec = screen.getByRole('button', { name: 'Decrease copies' }) as HTMLButtonElement;
+    const inc = screen.getByRole('button', { name: 'Increase copies' }) as HTMLButtonElement;
+    expect(dec.disabled).toBe(true);
+    expect(screen.getByText('1 copy')).toBeDefined();
+
+    fireEvent.click(inc);
+    fireEvent.click(inc);
+    expect(screen.getByText('3 copies')).toBeDefined();
+    expect(inc.disabled).toBe(true);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Print' }));
+    expect(onPrint).toHaveBeenCalledWith('session-1', 3);
+
+    rerender(
+      <BoothFlow {...props({ screen: 'share', sessionId: 'session-2', finishedUrl: 'blob:finished-2', maxPrintCopies: 3, onPrint })} />,
+    );
+    expect(screen.getByText('1 copy')).toBeDefined();
+  });
+
+  it('toggles between Print and Animated preview and renders shareFilterPicker on Share', () => {
+    render(
+      <BoothFlow
+        {...props({
+          screen: 'share',
+          finishedUrl: 'blob:finished',
+          animationUrl: 'blob:loop.gif',
+          shareFilterPicker: <div data-testid="share-filters">Filters</div>,
+        })}
+      />,
+    );
+
+    expect(screen.getByTestId('share-filters')).toBeDefined();
+    expect(screen.getByAltText('Your finished layout').getAttribute('src')).toBe('blob:finished');
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Animated' }));
+    expect(screen.getByAltText('Your animated loop').getAttribute('src')).toBe('blob:loop.gif');
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Print' }));
+    expect(screen.getByAltText('Your finished layout').getAttribute('src')).toBe('blob:finished');
+  });
 });

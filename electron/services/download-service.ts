@@ -6,7 +6,7 @@ import { getConfiguredStoragePaths } from '../../src/features/storage/node.js';
 export async function startDownloadServer(userDataPath: string): Promise<Server | null> {
   try {
     const { photosDirectory } = getConfiguredStoragePaths(userDataPath);
-    return await createDownloadServer(userDataPath, photosDirectory);
+    return await createDownloadServer(userDataPath, photosDirectory, { host: '0.0.0.0' });
   } catch {
     console.warn('Private download service could not start; QR downloads are unavailable until the app is restarted.');
     return null;

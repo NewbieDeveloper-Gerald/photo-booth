@@ -82,7 +82,7 @@ export function PrinterProfileCard({
     <section className="recovery-card profile-card" aria-label="Printer profiles">
       <div className="profile-heading">
         <div>
-          <p className="eyebrow">PRINTER PROFILES</p>
+          <h3>Printer profiles</h3>
           <strong>{profiles.length ? `${profiles.length} saved` : 'No printer profile yet'}</strong>
         </div>
         {!draft && <button type="button" className="secondary-button" onClick={() => { setDraft(emptyDraft()); setNote(''); setError(''); }} disabled={busy}>

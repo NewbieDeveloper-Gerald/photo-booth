@@ -206,7 +206,6 @@ export function TemplateEditor({ bridge, logoDataUrl, onClose, onTemplatesChange
       <section className="template-editor" role="dialog" aria-modal="true" aria-label="Layout editor">
         <header className="template-editor-header">
           <div>
-            <p className="eyebrow">LAYOUT EDITOR</p>
             <h2>{editor.document.name}</h2>
             <span className={`editor-state ${editor.saveState}`} role="status">{describeState(editor.saveState)}</span>
           </div>
@@ -266,7 +265,7 @@ export function TemplateEditor({ bridge, logoDataUrl, onClose, onTemplatesChange
 
           <aside className="template-editor-inspector" aria-label="Element inspector">
             <section>
-              <p className="eyebrow">ADD</p>
+              <h3 className="editor-section-title">Add</h3>
               <div className="editor-row wrap">
                 <button type="button" onClick={() => withAdd(addPhotoElement)} disabled={editor.document.shots >= 6}>Photo slot</button>
                 <button type="button" onClick={() => withAdd((current) => addTextElement(current))}>Text</button>
@@ -279,7 +278,7 @@ export function TemplateEditor({ bridge, logoDataUrl, onClose, onTemplatesChange
 
             {selected ? (
               <section className="editor-selected">
-                <p className="eyebrow">{selected.kind.toUpperCase()} · {selected.id}</p>
+                <h3 className="editor-section-title">{selected.kind.toUpperCase()} · {selected.id}</h3>
                 {selected.kind === 'text' && (
                   <>
                     <label>Text
@@ -315,7 +314,7 @@ export function TemplateEditor({ bridge, logoDataUrl, onClose, onTemplatesChange
             ) : <p className="editor-hint">Select an element to edit it.</p>}
 
             <section>
-              <p className="eyebrow">PAGE</p>
+              <h3 className="editor-section-title">Page</h3>
               <span>{page.label} · {page.widthPx} × {page.heightPx} px · 300 dpi</span>
               <label>Background
                 <input aria-label="Background colour" type="color" value={background(editor.document)} onChange={(event) => run((current) => setBackgroundColor(current, event.target.value))} />

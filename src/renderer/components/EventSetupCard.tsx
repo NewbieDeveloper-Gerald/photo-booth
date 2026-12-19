@@ -50,7 +50,6 @@ export function EventSetupCard(props: EventSetupCardProps): React.JSX.Element {
     <section className="event-manager-card event-setup" aria-label="Event setup and branding">
       <div className="event-manager-heading">
         <div>
-          <p className="eyebrow">EVENT SETUP</p>
           <h2>Event details &amp; branding</h2>
         </div>
         <div className="event-manager-actions">
@@ -95,7 +94,7 @@ export function EventSetupCard(props: EventSetupCardProps): React.JSX.Element {
         <label>Consent notice for this event<textarea aria-label="Event consent notice" maxLength={1200} rows={3} placeholder="Leave blank to use the booth-wide notice" value={eventDraft.consentText} onChange={(e) => props.onDraftChange({ ...eventDraft, consentText: e.target.value })} /></label>
         <div className="gallery-field">
           <div>
-            <p className="eyebrow">GUEST GALLERY</p>
+            <h3 className="field-section-title">Guest gallery</h3>
             <p className="gallery-hint">One link to every session of this event. {eventDraft.galleryPasswordSet ? 'A password is set; leave the field blank to keep it.' : 'No password yet.'}</p>
           </div>
           <label>Gallery password<input aria-label="Gallery password" type="password" maxLength={64} autoComplete="new-password" placeholder={eventDraft.galleryPasswordSet ? 'Type to replace the password' : 'Optional, 4 to 64 characters'} value={props.galleryPasswordDraft} onChange={(e) => props.onGalleryPasswordChange(e.target.value)} /></label>
@@ -106,7 +105,7 @@ export function EventSetupCard(props: EventSetupCardProps): React.JSX.Element {
           {props.galleryLink && <input aria-label="Gallery link" readOnly value={props.galleryLink} onFocus={(e) => e.currentTarget.select()} />}
         </div>
         <div className="filter-field">
-          <p className="eyebrow">PHOTO LOOK</p>
+          <h3 className="field-section-title">Photo look</h3>
           <label>Look for this event<select aria-label="Event photo filter" value={eventDraft.filterId} onChange={(e) => props.onDraftChange({ ...eventDraft, filterId: e.target.value as PhotoFilterId })}>{PHOTO_FILTERS.map((filter) => <option key={filter.id} value={filter.id}>{filter.label}</option>)}</select></label>
           <label className="attract-toggle"><input type="checkbox" aria-label="Let guests choose a look" checked={eventDraft.filterChoiceEnabled} onChange={(e) => props.onDraftChange({ ...eventDraft, filterChoiceEnabled: e.target.checked })} /> <span>Let guests choose a look</span></label>
           <p className="gallery-hint">{eventDraft.filterChoiceEnabled ? 'Guests pick from the looks on the start screen; this one is preselected.' : 'Every session uses this look. Originals are always saved unfiltered; copies and prints get the look.'}</p>

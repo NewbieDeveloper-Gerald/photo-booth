@@ -7,7 +7,6 @@ export function ConsentDialog({ text, onDecline, onAccept }: ConsentDialogProps)
   return (
     <div className="modal-backdrop">
       <section className="consent-dialog" role="dialog" aria-modal="true" aria-labelledby="consent-heading">
-        <p className="eyebrow">BEFORE WE TAKE A PHOTO</p>
         <h2 id="consent-heading">Please read and agree</h2>
         <p className="consent-copy">{text}</p>
         <div className="dialog-actions">

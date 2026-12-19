@@ -37,5 +37,8 @@ export {
 } from './domain/photo-filters';
 export type { ClipRect, FilterPass, PhotoFilterOption } from './domain/photo-filters';
 export type { PhotoFilterId } from '../../shared/types/photo-filter';
+export {
+  CAPTURE_MODES, isCaptureMode, type CaptureMode, type CaptureModeOption,
+} from '../../shared/types/capture-mode';
 export type { WatermarkPosition, WatermarkSettings } from '../../shared/types/watermark';
 export type { SessionRecord, SessionSlot, UnfinishedSession } from '../../shared/types/session';

@@ -52,7 +52,7 @@ export function SendLinkCard({ qrDataUrl, link, enabled, busy = false, onSend }:
         <span className="queue-note">Scan this, or have the link sent.</span>
       </div>
       <form className="send-link-form" onSubmit={(event) => void submit(event)}>
-        <p className="eyebrow">GET THE LINK</p>
+        <strong>Send download link</strong>
         <div className="send-link-channels" role="group" aria-label="Send by">
           {(Object.keys(LINK_CHANNEL_LABELS) as LinkChannel[]).map((option) => (
             <button key={option} type="button" className={`secondary-button ${channel === option ? 'selected' : ''}`}

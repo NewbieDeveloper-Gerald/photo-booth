@@ -40,7 +40,7 @@ export function UsbScreenCard({ status, remoteEnabled, busy = false, onRefresh, 
   return (
     <section className="recovery-card usb-screen-card" aria-label="USB cable screen">
       <div>
-        <p className="eyebrow">USB CABLE SCREEN</p>
+        <h3>USB cable screen</h3>
         <strong>{connected ? `Phone on the cable · ${status!.device}` : status?.device ? 'Phone connected, link not set up' : 'No phone on the cable'}</strong>
         <span>
           {status?.reason ?? (connected

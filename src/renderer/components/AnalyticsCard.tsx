@@ -26,7 +26,7 @@ export function AnalyticsCard({ downloadBaseUrl, localOrigin = 'http://127.0.0.1
   return (
     <section className="recovery-card analytics-card" aria-label="Booth numbers">
       <div>
-        <p className="eyebrow">BOOTH NUMBERS</p>
+        <h3>Booth numbers</h3>
         <strong>Sessions, photos, retakes, prints and downloads per event</strong>
         <span>
           Open this on a phone or laptop and sign in with the admin PIN. The CSV button on that page

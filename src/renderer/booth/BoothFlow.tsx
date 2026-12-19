@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { CAPTURE_MODES, type CaptureMode } from '../../shared/types/capture-mode';
 import { BoothTemplateArt } from './BoothTemplateArt';
 import type { BoothGalleryItem, BoothScreen, BoothTemplate } from './booth-types';
 
@@ -38,7 +39,7 @@ export type BoothFlowProps = {
   onStart: () => void;
   onNext: () => void;
   onDone: () => void;
-  onPrint: (sessionId: string) => void;
+  onPrint: (sessionId: string, copies?: number) => void;
   onSendLink: (sessionId: string, channel: 'email' | 'sms', target: string) => Promise<void>;
   onOpenBrowse: () => void;
   onCloseBrowse: () => void;
@@ -53,6 +54,14 @@ export type BoothFlowProps = {
   filterPicker?: React.ReactNode;
   onBackTemplate?: () => void;
   onSharePromptChange?: (open: boolean) => void;
+  captureMode?: CaptureMode;
+  onSelectCaptureMode?: (mode: CaptureMode) => void;
+  mirrorPreview?: boolean;
+  liveFilterCss?: string;
+  framingAspect?: number | null;
+  maxPrintCopies?: number;
+  animationUrl?: string | null;
+  shareFilterPicker?: React.ReactNode;
 };
 
 const CAMERA_GLYPH = (
@@ -169,6 +178,8 @@ type StartScreenProps = {
   onStart: () => void;
   onOpenConsent: () => void;
   message: string;
+  captureMode: CaptureMode;
+  onSelectCaptureMode?: (mode: CaptureMode) => void;
 };
 
 function StartScreen(props: StartScreenProps): React.JSX.Element {
@@ -184,9 +195,31 @@ function StartScreen(props: StartScreenProps): React.JSX.Element {
           ))}
         </div>
       )}
-      <button type="button" className="booth-shutter" onClick={props.onStart} aria-label="Start a photo session">
-        {CAMERA_GLYPH}
-      </button>
+      <div className="booth-start-center">
+        {props.onSelectCaptureMode && (
+          <div className="booth-mode-switcher" role="radiogroup" aria-label="Capture mode">
+            {CAPTURE_MODES.map((option) => {
+              const active = props.captureMode === option.id;
+              return (
+                <button
+                  key={option.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  className={`booth-mode-option${active ? ' active' : ''}`}
+                  onClick={() => props.onSelectCaptureMode?.(option.id)}
+                >
+                  <span className="booth-mode-label">{option.label}</span>
+                  <span className="booth-mode-sub">{option.subtitle}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+        <button type="button" className="booth-shutter" onClick={props.onStart} aria-label="Start a photo session">
+          {CAMERA_GLYPH}
+        </button>
+      </div>
       {props.remoteQrUrl && (
         <figure className="booth-qr">
           <img src={props.remoteQrUrl} alt="QR code to open the booth's phone remote" />
@@ -291,6 +324,7 @@ type CaptureScreenProps = {
 
 /** Countdown and capture: the whole screen is the picture, so the guest watches themselves. */
 function CaptureScreen({ currentSlot, slotCount, capturedSlots, countdown, flash, lastShotUrl }: CaptureScreenProps): React.JSX.Element {
+  const poseCue = countdown === null ? null : countdown === 1 ? 'SMILE!' : countdown > 1 ? 'GET READY' : null;
   return (
     <div className="booth-body booth-capture">
       {lastShotUrl && <img className="booth-last-shot" src={lastShotUrl} alt="The photo just taken" />}
@@ -300,6 +334,7 @@ function CaptureScreen({ currentSlot, slotCount, capturedSlots, countdown, flash
           <span key={index} className={index < capturedSlots ? 'done' : index === currentSlot - 1 ? 'current' : ''} />
         ))}
       </div>
+      {poseCue && <p className="booth-pose-cue" aria-live="polite">{poseCue}</p>}
       {countdown !== null && <div className="booth-countdown" aria-live="assertive">{countdown}</div>}
       {flash && <div className="booth-flash" aria-hidden="true" />}
     </div>
@@ -380,7 +415,10 @@ type ShareScreenProps = {
   busy: boolean;
   sendLinkEnabled: boolean;
   message: string;
-  onPrint: (sessionId: string) => void;
+  maxPrintCopies: number;
+  animationUrl?: string | null;
+  shareFilterPicker?: React.ReactNode;
+  onPrint: (sessionId: string, copies?: number) => void;
   onSendLink: (sessionId: string, channel: 'email' | 'sms', target: string) => Promise<void>;
   onDone: () => void;
   onPromptOpenChange?: (open: boolean) => void;
@@ -391,12 +429,22 @@ function ShareScreen(props: ShareScreenProps): React.JSX.Element {
   const [channel, setChannel] = useState<'email' | 'sms' | null>(null);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
+  const [copies, setCopies] = useState(1);
+  const [previewTab, setPreviewTab] = useState<'print' | 'animated'>('print');
   const { onPromptOpenChange } = props;
 
   useEffect(() => {
     onPromptOpenChange?.(channel !== null);
     return () => { onPromptOpenChange?.(false); };
   }, [channel, onPromptOpenChange]);
+
+  useEffect(() => {
+    setCopies(1);
+  }, [props.sessionId]);
+
+  useEffect(() => {
+    setPreviewTab('print');
+  }, [props.sessionId, props.animationUrl]);
 
   const send = async (target: string): Promise<void> => {
     if (!channel) return;
@@ -412,14 +460,51 @@ function ShareScreen(props: ShareScreenProps): React.JSX.Element {
     }
   };
 
+  const copyCap = Math.max(1, Math.floor(Number.isFinite(props.maxPrintCopies) ? props.maxPrintCopies : 1));
+  const effectiveCopies = Math.min(copies, copyCap);
+  const showAnimated = Boolean(props.animationUrl) && (previewTab === 'animated' || !props.finishedUrl);
   const percent = Math.max(0, Math.min(100, (props.secondsLeft / SHARE_SECONDS) * 100));
+
+  const handlePrint = (): void => {
+    if (effectiveCopies > 1) props.onPrint(props.sessionId, effectiveCopies);
+    else props.onPrint(props.sessionId);
+  };
 
   return (
     <div className="booth-body booth-share">
       <div className="booth-timer" aria-hidden="true"><span style={{ width: `${percent}%` }} /></div>
       {props.finishedUrl && <img className="booth-corner-thumb" src={props.finishedUrl} alt="Your finished print" />}
       <div className="booth-share-stage">
-        {props.finishedUrl ? <img className="booth-final" src={props.finishedUrl} alt="Your finished layout" /> : <p className="booth-empty">Your layout is still saving…</p>}
+        {props.animationUrl && props.finishedUrl && (
+          <div className="booth-preview-toggle" role="tablist" aria-label="Preview mode">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={!showAnimated}
+              className={`booth-preview-tab${!showAnimated ? ' active' : ''}`}
+              onClick={() => setPreviewTab('print')}
+            >
+              Print
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={showAnimated}
+              className={`booth-preview-tab${showAnimated ? ' active' : ''}`}
+              onClick={() => setPreviewTab('animated')}
+            >
+              Animated
+            </button>
+          </div>
+        )}
+        {showAnimated && props.animationUrl ? (
+          <img className="booth-final booth-final-animated" src={props.animationUrl} alt="Your animated loop" />
+        ) : props.finishedUrl ? (
+          <img className="booth-final" src={props.finishedUrl} alt="Your finished layout" />
+        ) : (
+          <p className="booth-empty">Your layout is still saving…</p>
+        )}
+        {props.shareFilterPicker && <div className="booth-share-filters">{props.shareFilterPicker}</div>}
       </div>
       <div className="booth-share-actions">
         {props.sendLinkEnabled && <>
@@ -430,9 +515,36 @@ function ShareScreen(props: ShareScreenProps): React.JSX.Element {
             <span className="booth-action-dot sms">{ICON_CHAT}</span><span>SMS</span>
           </button>
         </>}
-        <button type="button" className="booth-action" onClick={() => props.onPrint(props.sessionId)} disabled={props.busy}>
-          <span className="booth-action-dot print">{ICON_PRINT}</span><span>Print</span>
-        </button>
+        <div className="booth-print-group">
+          <button type="button" className="booth-action" onClick={handlePrint} disabled={props.busy}>
+            <span className="booth-action-dot print">{ICON_PRINT}</span><span>Print</span>
+          </button>
+          {copyCap > 1 && (
+            <div className="booth-copy-stepper" role="group" aria-label="Print copies">
+              <button
+                type="button"
+                className="booth-stepper-btn"
+                aria-label="Decrease copies"
+                onClick={() => setCopies(Math.max(1, effectiveCopies - 1))}
+                disabled={props.busy || effectiveCopies <= 1}
+              >
+                -
+              </button>
+              <span className="booth-stepper-value" aria-live="polite">
+                {effectiveCopies} {effectiveCopies === 1 ? 'copy' : 'copies'}
+              </span>
+              <button
+                type="button"
+                className="booth-stepper-btn"
+                aria-label="Increase copies"
+                onClick={() => setCopies(Math.min(copyCap, effectiveCopies + 1))}
+                disabled={props.busy || effectiveCopies >= copyCap}
+              >
+                +
+              </button>
+            </div>
+          )}
+        </div>
       </div>
       <button type="button" className="booth-primary booth-done" onClick={props.onDone}>Done</button>
       <div className="booth-share-status">
@@ -541,17 +653,32 @@ export function BoothFlow(props: BoothFlowProps): React.JSX.Element {
   const [privacyOpen, setPrivacyOpen] = useState(false);
   const cameraVisible = screen === 'start' || screen === 'capture' || screen === 'template';
   const sendLinkEnabled = props.sendLinkEnabled ?? true;
+  const mirrorPreview = props.mirrorPreview ?? true;
+  const liveFilterCss = props.liveFilterCss ?? 'none';
+  const showFramingGuide =
+    typeof props.framingAspect === 'number' &&
+    Number.isFinite(props.framingAspect) &&
+    props.framingAspect > 0 &&
+    (screen === 'start' || screen === 'capture');
 
   return (
     <div className={`booth-flow booth-flow-${screen}`}>
       <video
         ref={props.videoRef}
-        className={`booth-video ${cameraVisible ? 'visible' : 'hidden'}`}
+        className={`booth-video ${cameraVisible ? 'visible' : 'hidden'}${mirrorPreview ? '' : ' unmirrored'}`}
+        style={{ filter: liveFilterCss && liveFilterCss !== 'none' ? liveFilterCss : undefined }}
         autoPlay
         playsInline
         muted
-        aria-label="Mirrored live camera preview"
+        aria-label={mirrorPreview ? 'Mirrored live camera preview' : 'Live camera preview'}
       />
+      {showFramingGuide && (
+        <div
+          className="booth-framing-guide"
+          aria-hidden="true"
+          style={{ aspectRatio: String(props.framingAspect), pointerEvents: 'none' }}
+        />
+      )}
       <div className="booth-scrim" aria-hidden="true" />
       <BoothTitleBar
         screen={screen}
@@ -575,6 +702,8 @@ export function BoothFlow(props: BoothFlowProps): React.JSX.Element {
           onStart={props.onStart}
           onOpenConsent={() => { if (props.consentNotice) setPrivacyOpen(true); else props.onOpenConsent(); }}
           message={props.message}
+          captureMode={props.captureMode ?? 'photo'}
+          onSelectCaptureMode={props.onSelectCaptureMode}
         />
       )}
       {screen === 'template' && (
@@ -610,6 +739,9 @@ export function BoothFlow(props: BoothFlowProps): React.JSX.Element {
           busy={props.busy}
           sendLinkEnabled={sendLinkEnabled}
           message={props.message}
+          maxPrintCopies={props.maxPrintCopies ?? 1}
+          animationUrl={props.animationUrl}
+          shareFilterPicker={props.shareFilterPicker}
           onPrint={props.onPrint}
           onSendLink={props.onSendLink}
           onDone={props.onDone}

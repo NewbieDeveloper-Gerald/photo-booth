@@ -39,7 +39,7 @@ export function UploadQueueCard({ summary }: UploadQueueCardProps): React.JSX.El
   return (
     <section className="recovery-card upload-queue-card" aria-label="Upload queue status">
       <div>
-        <p className="eyebrow">SYNC STATUS · MOCK PROVIDER</p>
+        <span className="status-tag">{summary.providerConfigured ? 'Sync status' : 'Sync status · MOCK PROVIDER'}</span>
         <strong>{isWaiting ? `${summary.waitingSessions} ${summary.waitingSessions === 1 ? 'session' : 'sessions'} waiting · ${summary.waitingFiles} ${summary.waitingFiles === 1 ? 'file' : 'files'}` : 'All queued files synced'}</strong>
         <span>Last successful sync: {summary.lastSyncedAt ? relativeTime(summary.lastSyncedAt, now) : 'never'} · Synced files: {summary.uploadedFiles}{summary.failedFiles > 0 ? ` · ${summary.failedFiles} failed in ${summary.failedSessions} ${summary.failedSessions === 1 ? 'session' : 'sessions'}` : ''}{summary.skippedFiles > 0 ? ` · ${summary.skippedFiles} skipped by the operator` : ''}</span>
         {summary.lastError && <span className="queue-error">Last error: {summary.lastError}</span>}

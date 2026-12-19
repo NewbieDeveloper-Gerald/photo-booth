@@ -40,7 +40,6 @@ export function PrintQueueCard({ summary, jobs, busy = false, onSetPaused, onCan
     <section className="recovery-card print-queue-card" aria-label="Print queue status">
       <div className="print-queue-heading">
         <div>
-          <p className="eyebrow">PRINT QUEUE</p>
           <h2>{summary.paused ? 'Paused' : 'Printing'}</h2>
         </div>
         <button type="button" className="secondary-button" onClick={() => onSetPaused(!summary.paused)} disabled={busy}>

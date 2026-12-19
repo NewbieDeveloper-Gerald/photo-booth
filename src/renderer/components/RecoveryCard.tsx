@@ -14,7 +14,6 @@ export function RecoveryCard({ session, busy, cameraReady, onResume, onDiscard }
   return (
     <section className="recovery-card">
       <div>
-        <p className="eyebrow">UNFINISHED SESSION</p>
         <strong>
           {session.pendingRetakes ? 'A retake needs finishing' : `${session.capturedSlots} of ${session.totalSlots} photos saved`}
         </strong>

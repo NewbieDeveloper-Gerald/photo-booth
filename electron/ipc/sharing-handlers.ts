@@ -1,4 +1,7 @@
+import os from 'node:os';
 import { ipcMain } from 'electron';
+import { DOWNLOAD_SERVER_PORT } from '../../src/shared/constants/limits.js';
+import { pickLanAddress } from '../../src/features/remote-guest/node.js';
 import { readBoothSetting } from '../../src/features/storage/node.js';
 import { createSessionShareLink } from '../../src/features/sharing/node.js';
 import { enqueueSessionFiles, listUploadQueue, skipPendingUploads } from '../../src/features/sharing/node.js';
@@ -35,8 +38,12 @@ export function registerSharingHandlers({ userDataPath, getDownloadServer }: Ipc
   });
   ipcMain.handle('download:createShareLink', (_event, sessionId: unknown) => {
     if (!getDownloadServer()) throw new Error('The private download service is not running. Restart the booth app.');
-    const baseUrl = readBoothSetting(userDataPath, 'downloadBaseUrl');
-    if (!baseUrl) throw new Error('Set the public HTTPS download URL in the booth settings first.');
-    return createSessionShareLink(userDataPath, sessionId, baseUrl);
+    const downloadBaseUrl = readBoothSetting(userDataPath, 'downloadBaseUrl');
+    if (downloadBaseUrl) return createSessionShareLink(userDataPath, sessionId, downloadBaseUrl);
+    if (readBoothSetting(userDataPath, 'localWifiShare') !== 'off') {
+      const lan = pickLanAddress(os.networkInterfaces());
+      if (lan) return createSessionShareLink(userDataPath, sessionId, `http://${lan}:${DOWNLOAD_SERVER_PORT}`, { allowLocalOrigin: true });
+    }
+    throw new Error('Set a public HTTPS download URL or connect to Wi-Fi for local QR sharing.');
   });
 }
