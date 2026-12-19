@@ -8,11 +8,10 @@ android {
 
     defaultConfig {
         applicationId = "ph.photobooth.screen"
-        // The app is a WebView; API 21 is where the settings used below all exist.
-        minSdk = 21
+        minSdk = 24
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "2.0"
     }
 
     buildTypes {
@@ -26,5 +25,7 @@ android {
     }
 }
 
-// No dependencies on purpose: a plain Activity and a WebView, so the app stays a screen and
-// nothing else — no AndroidX, no support libraries, nothing that phones home.
+dependencies {
+    // Offline QR code scanner — works without Google Play Services on any Android phone or tablet.
+    implementation("com.journeyapps:zxing-android-embedded:4.3.0")
+}

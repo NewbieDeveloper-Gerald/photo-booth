@@ -360,7 +360,9 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .hotkey-help .start-button { justify-self: start; }
 
 .remote-card, .analytics-card, .camera-source-card { align-items: start; }
-.remote-link { width: 100%; margin-top: 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--inset); color: var(--ink-soft); font-family: "Cascadia Mono", "Consolas", ui-monospace, monospace; font-size: 12px; }
+.remote-connect-row { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-top: 10px; }
+.remote-qr { width: 120px; height: 120px; flex: none; border-radius: var(--radius-sm); border: 1px solid var(--line); background: var(--on-stage); padding: 6px; }
+.remote-link { flex: 1; min-width: 220px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--inset); color: var(--ink-soft); font-family: "Cascadia Mono", "Consolas", ui-monospace, monospace; font-size: 12px; }
 .remote-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; align-items: center; }
 
 .send-link-card { align-items: start; gap: 18px; }

@@ -46,4 +46,10 @@ describe('RemoteGuestCard (F22)', () => {
     rerender(<RemoteGuestCard info={info({ enabled: true })} error="Could not make a new link." onToggle={() => {}} onRotate={() => {}} />);
     expect(screen.getByRole('alert').textContent).toBe('Could not make a new link.');
   });
+
+  it('renders a scannable QR code when enabled with a qrUrl', () => {
+    render(<RemoteGuestCard info={info({ enabled: true })} qrUrl="data:image/png;base64,AAA" onToggle={() => {}} onRotate={() => {}} />);
+    const qr = screen.getByAltText('QR code to connect Booth Screen app') as HTMLImageElement;
+    expect(qr.src).toContain('data:image/png;base64,AAA');
+  });
 });

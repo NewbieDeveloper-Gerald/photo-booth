@@ -1127,7 +1127,7 @@ export function App(): React.JSX.Element {
                       });
                   }} disabled={session.busy || !window.photobooth} /></label>
                 </div>
-                <RemoteGuestCard info={remoteInfo} busy={session.busy} error={remoteError}
+                <RemoteGuestCard info={remoteInfo} qrUrl={remoteQrUrl} busy={session.busy} error={remoteError}
                   onToggle={(enabled) => void handleRemoteToggle(enabled)} onRotate={() => void handleRemoteRotateLink()} />
                 <UsbScreenCard
                   status={usbLink}

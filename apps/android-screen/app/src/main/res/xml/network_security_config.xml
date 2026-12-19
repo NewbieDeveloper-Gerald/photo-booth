@@ -1,13 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Clear text is allowed only for the phone's own loopback, which is where `adb reverse` puts the
-  booth. Everything else would have to be HTTPS, so the app cannot quietly become a plain internet
-  client even if someone typed another address into it.
+  The booth serves its tablet guest screen over local venue Wi-Fi (RFC-1918 LAN IPv4).
+  MainActivity strictly validates every scanned and navigated URL to allow only private
+  LAN booth hosts (or HTTPS) under the /remote/ path.
 -->
 <network-security-config>
-    <domain-config cleartextTrafficPermitted="true">
-        <domain includeSubdomains="false">127.0.0.1</domain>
-        <domain includeSubdomains="false">localhost</domain>
-    </domain-config>
-    <base-config cleartextTrafficPermitted="false" />
+    <base-config cleartextTrafficPermitted="true" />
 </network-security-config>
