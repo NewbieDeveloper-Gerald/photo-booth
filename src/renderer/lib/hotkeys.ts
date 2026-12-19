@@ -4,7 +4,7 @@
  * never overlap with them. The list is the single source for both the handler and the help
  * screen, so the printed help cannot drift from what the booth does.
  */
-export type HotkeyAction = 'restart-session' | 'reprint' | 'skip-upload' | 'open-admin';
+export type HotkeyAction = 'restart-session' | 'reprint' | 'skip-upload';
 
 export type HotkeyDefinition = {
   action: HotkeyAction;
@@ -19,7 +19,7 @@ export type HotkeyDefinition = {
 export const HOTKEYS: HotkeyDefinition[] = [
   {
     action: 'restart-session', key: 'r', label: 'Restart session', guestSafe: false,
-    description: 'Abandons the session on screen, backs its photos up and returns to the start screen. Only works while the settings are unlocked.',
+    description: 'Abandons the session on screen, backs its photos up and returns to the start screen.',
   },
   {
     action: 'reprint', key: 'p', label: 'Reprint', guestSafe: true,
@@ -28,10 +28,6 @@ export const HOTKEYS: HotkeyDefinition[] = [
   {
     action: 'skip-upload', key: 'u', label: 'Skip uploads', guestSafe: true,
     description: 'Marks the waiting sync files as skipped, so the panel stops counting them.',
-  },
-  {
-    action: 'open-admin', key: 'a', label: 'Open admin', guestSafe: true,
-    description: 'Shows the admin PIN prompt for the locked booth.',
   },
 ];
 

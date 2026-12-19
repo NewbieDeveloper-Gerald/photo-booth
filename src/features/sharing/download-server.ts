@@ -9,7 +9,6 @@ import { isShareToken } from '../../shared/validation/identifiers';
 import { DOWNLOAD_MAX_REQUESTS_PER_WINDOW, DOWNLOAD_RATE_WINDOW_MS, DOWNLOAD_SERVER_HOST, DOWNLOAD_SERVER_PORT } from '../../shared/constants/limits';
 import { renderGuestPage, renderUnavailablePage } from './guest-page-html';
 import { handleGalleryRequest, type GalleryGrants } from './gallery/gallery-http';
-import { handleAdminRequest, type DashboardSessions } from '../analytics/admin/admin-http';
 import { recordDownloadEvent } from '../analytics/data/stats-repository';
 import type { DownloadFile, SessionDownload } from './guest-page-html';
 
@@ -111,21 +110,12 @@ export function createDownloadServer(userDataPath: string, photosRoot: string, o
   const databasePath = path.join(userDataPath, 'photobooth.sqlite');
   const buckets = new Map<string, { started: number; count: number }>();
   const galleryGrants: GalleryGrants = new Map();
-  const dashboardSessions: DashboardSessions = new Map();
   const server = http.createServer((request, response) => {
     noIndex(response);
     if (request.method !== 'GET' && request.method !== 'HEAD' && request.method !== 'POST') { response.writeHead(405).end(); return; }
     let url: URL;
     try { url = new URL(request.url ?? '/', 'http://localhost'); }
     catch { response.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' }).end('Bad request'); return; }
-    // The operator dashboard (F24) shares this port, so it is reachable over the same tunnel
-    // the guest links use. It is handled before any token route and asks for the admin PIN.
-    if (url.pathname === '/admin' || url.pathname.startsWith('/admin/')) {
-      void handleAdminRequest({ request, response, url, userDataPath, sessions: dashboardSessions })
-        .then((handled) => { if (!handled) response.writeHead(404).end(); })
-        .catch(() => { if (!response.headersSent) response.writeHead(500).end(); else response.destroy(); });
-      return;
-    }
     if (isLimited(request, url.pathname, buckets, rateLimit.windowMs, rateLimit.maxRequests)) { response.writeHead(429, { 'Content-Type': 'text/plain; charset=utf-8' }).end('Please wait before trying again.'); return; }
     if (url.pathname.startsWith('/g/') || url.pathname.startsWith('/api/v1/gallery/')) {
       void handleGalleryRequest({ request, response, url, userDataPath, photosRoot, grants: galleryGrants })

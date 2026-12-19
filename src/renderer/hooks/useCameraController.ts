@@ -9,7 +9,7 @@ import { savePreference } from '../lib/preferences';
 import { createTetherBridge } from '../lib/tether-bridge';
 
 type UseCameraControllerOptions = {
-  adminLocked: boolean;
+  boothViewOpen: boolean;
   errorMessage: string;
   setStatus: (status: string) => void;
   setErrorMessage: (message: string) => void;
@@ -18,10 +18,10 @@ type UseCameraControllerOptions = {
 
 /**
  * Owns camera discovery, live-view MediaStream lifecycle, DSLR/EDSDK/webcam fallback,
- * device-change reconnects, and re-attaching `<video>` when locking/unlocking booth mode.
+ * device-change reconnects, and re-attaching `<video>` when switching between Studio and full-screen booth view.
  */
 export function useCameraController({
-  adminLocked, errorMessage, setStatus, setErrorMessage, clearCountdown,
+  boothViewOpen, errorMessage, setStatus, setErrorMessage, clearCountdown,
 }: UseCameraControllerOptions) {
   const [tetherError, setTetherError] = useState('');
   const [tetherStatus, setTetherStatus] = useState<TetherStatus | null>(null);
@@ -64,13 +64,13 @@ export function useCameraController({
   const cameraRef = useRef(camera);
   cameraRef.current = camera;
 
-  // Keep `<video>` bound whenever the stream, device, or guest/operator view swaps the video element.
+  // Keep `<video>` bound whenever the stream, device, or Studio/full-screen view swaps the video element.
   useEffect(() => {
     if (videoRef.current) {
       videoRef.current.srcObject = currentStream.current;
       if (currentStream.current) void videoRef.current.play().catch(() => undefined);
     }
-  }, [cameras, selectedCameraId, resolution, cameraReady, adminLocked]);
+  }, [cameras, selectedCameraId, resolution, cameraReady, boothViewOpen]);
 
   const stopCurrentStream = useCallback(() => {
     startSequence.current += 1;

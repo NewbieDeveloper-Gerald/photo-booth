@@ -13,7 +13,6 @@ import type {
 import type { UsbLinkStatus } from '../features/remote-guest';
 import type { AttractMedia } from '../shared/types/attract';
 import type { PhotoFilterId } from '../shared/types/photo-filter';
-import type { AdminPinAttempt, AdminPinLockout } from '../shared/types/admin-pin';
 import type { RemoteCommand, RemoteServerInfo, RemoteView } from '../shared/types/remote-guest';
 import type { BoothSettingKey } from '../shared/constants/settings-keys';
 
@@ -24,11 +23,6 @@ declare global {
     photobooth?: {
       getSetting(key: BoothSettingKey): Promise<string | null>;
       setSetting(key: BoothSettingKey, value: string): Promise<void>;
-      hasAdminPin(): Promise<boolean>;
-      verifyAdminPin(pin: string): Promise<AdminPinAttempt>;
-      getAdminPinLockout(): Promise<AdminPinLockout>;
-      setAdminPin(pin: string, currentPin: string): Promise<AdminPinLockout>;
-      exitKioskWithPin(pin: string): Promise<AdminPinAttempt>;
       getRemoteInfo(): Promise<RemoteServerInfo>;
       setRemoteEnabled(enabled: boolean): Promise<RemoteServerInfo>;
       rotateRemoteLink(): Promise<RemoteServerInfo>;
@@ -61,7 +55,6 @@ declare global {
       onCameraFrame(listener: (jpeg: Uint8Array) => void): () => void;
       onCameraError(listener: (message: string) => void): () => void;
       onCameraHostStatus(listener: (status: CameraHostStatus) => void): () => void;
-      onExitRequested(callback: () => void): () => void;
       getActiveEvent(): Promise<ActiveEvent>;
       listBoothGallery(eventId: string, limit?: number): Promise<Array<{ id: string; sessionId: string; createdAt: string; url: string }>>;
       saveBoothThumbnail(outputPath: string, bytes: Uint8Array): Promise<void>;

@@ -40,6 +40,8 @@ export function initializeStorage(userDataPath: string): string[] {
   database.pragma('foreign_keys = ON');
   try {
     const result = applyMigrations(database);
+    // Revoke any legacy operator/admin PIN rows so no operator credentials remain on disk.
+    database.prepare("DELETE FROM settings WHERE key IN ('adminPinHash', 'adminPinFailures', 'adminPinLockedUntil')").run();
     return [...result.rebuilt, ...result.repaired];
   } finally {
     database.close();

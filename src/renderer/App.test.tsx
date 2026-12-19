@@ -13,10 +13,15 @@ describe('App minimalist tabbed workspace', () => {
     const video = screen.getByLabelText('Mirrored live camera preview');
     expect(video.closest('[hidden]')).toBeNull();
     expect(screen.getByRole('button', { name: /start session/i })).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'Live phone monitor' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /set up pin/i })).toBeNull();
+    expect(screen.queryByText(/admin pin/i)).toBeNull();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Set up PIN' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Sharing' }));
     expect(screen.getByRole('tab', { name: 'Sharing' }).getAttribute('aria-selected')).toBe('true');
-    expect(screen.getByRole('heading', { name: 'Create admin PIN' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: /sharing & phone screen/i })).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'Live phone activity' })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: /create admin pin/i })).toBeNull();
     expect(screen.getByLabelText('Mirrored live camera preview')).toBe(video);
     expect(video.closest('[hidden]')).not.toBeNull();
 

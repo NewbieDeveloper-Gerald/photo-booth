@@ -2,7 +2,6 @@ import type { IpcContext } from './context.js';
 import { registerEventHandlers } from './event-handlers.js';
 import { registerLayoutHandlers } from './layout-handlers.js';
 import { registerPrintingHandlers } from './printing-handlers.js';
-import { registerSecurityHandlers } from './security-handlers.js';
 import { registerSessionHandlers } from './session-handlers.js';
 import { registerSettingsHandlers } from './settings-handlers.js';
 import { registerSharingHandlers } from './sharing-handlers.js';
@@ -17,7 +16,6 @@ import { registerBoothHandlers } from './booth-handlers.js';
 export function registerIpcHandlers(context: IpcContext): void {
   registerSettingsHandlers(context);
   registerBoothHandlers(context);
-  registerSecurityHandlers(context);
   registerEventHandlers(context);
   registerSessionHandlers(context);
   registerLayoutHandlers(context);

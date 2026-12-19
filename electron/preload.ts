@@ -1,5 +1,4 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import type { AdminPinAttempt, AdminPinLockout } from '../src/shared/types/admin-pin.js';
 import type { RemoteCommand, RemoteServerInfo, RemoteView } from '../src/shared/types/remote-guest.js';
 import type {
   CameraCapabilities, CameraHostStatus, CameraInfo, CameraSettingRole,
@@ -15,11 +14,6 @@ type PhotoBytes = Uint8Array;
 contextBridge.exposeInMainWorld('photobooth', {
   getSetting: (key: SettingKey): Promise<string | null> => ipcRenderer.invoke('settings:get', key),
   setSetting: (key: SettingKey, value: string): Promise<void> => ipcRenderer.invoke('settings:set', key, value),
-  hasAdminPin: (): Promise<boolean> => ipcRenderer.invoke('admin:hasPin'),
-  verifyAdminPin: (pin: string): Promise<AdminPinAttempt> => ipcRenderer.invoke('admin:verifyPin', pin),
-  getAdminPinLockout: (): Promise<AdminPinLockout> => ipcRenderer.invoke('admin:lockout'),
-  setAdminPin: (pin: string, currentPin: string): Promise<AdminPinLockout> => ipcRenderer.invoke('admin:setPin', pin, currentPin),
-  exitKioskWithPin: (pin: string): Promise<AdminPinAttempt> => ipcRenderer.invoke('kiosk:exitWithPin', pin),
   // Tablet guest screen (F22): the booth publishes its state and preview frames, the tablet's
   // commands come back as events.
   getRemoteInfo: (): Promise<RemoteServerInfo> => ipcRenderer.invoke('remote:info'),
@@ -86,11 +80,6 @@ contextBridge.exposeInMainWorld('photobooth', {
     const handler = (_event: unknown, message: string): void => listener(message);
     ipcRenderer.on('dslr:error', handler);
     return () => { ipcRenderer.removeListener('dslr:error', handler); };
-  },
-  onExitRequested: (callback: () => void): (() => void) => {
-    const listener = (): void => callback();
-    ipcRenderer.on('kiosk:exitRequested', listener);
-    return () => ipcRenderer.removeListener('kiosk:exitRequested', listener);
   },
   getActiveEvent: () => ipcRenderer.invoke('session:getActiveEvent'),
   /** The booth flow (dark guest screens): the Browse grid and the thumbnails it shows. */

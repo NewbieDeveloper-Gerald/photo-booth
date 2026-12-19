@@ -10,7 +10,6 @@ export type IpcContext = {
   userDataPath: string;
   getMainWindow: () => BrowserWindow | null;
   getDownloadServer: () => Server | null;
-  requestAppQuit: () => void;
   /** Kicks the print worker right after a job is queued (F18). */
   wakePrintQueue: () => void;
   remote?: RemoteGuestService | null;

@@ -6,7 +6,6 @@ import {
 
 const base: RemoteViewInput = {
   boothScreen: 'ready',
-  operatorWorking: false,
   paused: false,
   eventName: 'Ana & Ben',
   welcomeText: 'Welcome!',
@@ -29,10 +28,8 @@ const base: RemoteViewInput = {
 const input = (overrides: Partial<RemoteViewInput> = {}): RemoteViewInput => ({ ...base, ...overrides });
 
 describe('the tablet view (F22)', () => {
-  it('shows the start screen only when nobody is working on the booth', () => {
+  it('keeps the phone live on the start screen with no operator busy lockout', () => {
     expect(buildRemoteView(input())).toMatchObject({ stage: 'ready', message: 'Tap the camera to start.' });
-    expect(buildRemoteView(input({ operatorWorking: true }))).toMatchObject({ stage: 'busy', slots: [], countdown: null });
-    expect(buildRemoteView(input({ operatorWorking: true, boothScreen: 'review' })).stage).toBe('busy');
   });
 
   it('shows template selection and paused state cleanly without any consent modal', () => {
@@ -86,7 +83,7 @@ describe('tablet commands (F22)', () => {
     expect(allowedRemoteCommands(buildRemoteView(input()))).toEqual(['start']);
     expect(allowedRemoteCommands(buildRemoteView(input({ boothScreen: 'template' })))).toEqual(['selectTemplate']);
     expect(allowedRemoteCommands(buildRemoteView(input({ boothScreen: 'review' })))).toEqual(['retake', 'continue']);
-    expect(allowedRemoteCommands(buildRemoteView(input({ operatorWorking: true })))).toEqual([]);
+    expect(allowedRemoteCommands(buildRemoteView(input({ paused: true })))).toEqual([]);
     expect(allowedRemoteCommands(buildRemoteView(input({ boothScreen: 'finished' })))).toEqual(['reprint', 'done']);
   });
 
@@ -101,7 +98,7 @@ describe('tablet commands (F22)', () => {
     const review = buildRemoteView(input({ boothScreen: 'review' }));
     expect(isRemoteCommandAllowed(review, { type: 'retake', slotNumber: 1 })).toBe(true);
     expect(isRemoteCommandAllowed(review, { type: 'retake', slotNumber: 2 })).toBe(false);
-    expect(isRemoteCommandAllowed(buildRemoteView(input({ operatorWorking: true })), { type: 'start' })).toBe(false);
+    expect(isRemoteCommandAllowed(buildRemoteView(input({ paused: true })), { type: 'start' })).toBe(false);
   });
 
   it('only changes its signature when something the tablet shows changes', () => {

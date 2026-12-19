@@ -204,4 +204,22 @@ describe('expired and invalid guest links (F15)', () => {
     expect(html).not.toContain('<script>alert(1)</script>');
     expect(html).toContain('&lt;script&gt;');
   });
+
+  it('does not expose any /admin operator dashboard route and wipes legacy admin PIN rows on startup', async () => {
+    const { directory, origin } = await fixture();
+    expect((await fetch(`${origin}/admin`)).status).toBe(404);
+    expect((await fetch(`${origin}/admin/login`)).status).toBe(404);
+
+    // Seed legacy admin PIN rows and verify initializeStorage revokes them cleanly.
+    const database = new Database(path.join(directory, 'photobooth.sqlite'));
+    database.prepare("INSERT INTO settings (key, value, updated_at) VALUES ('adminPinHash', 'legacy', datetime('now'))").run();
+    database.prepare("INSERT INTO settings (key, value, updated_at) VALUES ('adminPinFailures', '3', datetime('now'))").run();
+    database.close();
+
+    initializeStorage(directory);
+    const reopened = new Database(path.join(directory, 'photobooth.sqlite'));
+    const rows = reopened.prepare("SELECT key FROM settings WHERE key LIKE 'adminPin%'").all();
+    reopened.close();
+    expect(rows).toEqual([]);
+  });
 });

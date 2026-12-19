@@ -17,7 +17,6 @@ import { readRemoteToken } from '../src/features/remote-guest/node.js';
 import { createBoothWindowController } from './windows/booth-window.js';
 import { startCameraService, type CameraService } from './services/camera-service.js';
 import { chooseUserDataFolder } from '../src/shared/paths/user-data-path.js';
-import { hasAdminPin } from '../src/features/security/node.js';
 
 // Identity (Boothwright) and data folder. The product name is new; the folder a booth has been
 // writing to is not something a rename gets to change, so the existing one wins when it is there.
@@ -31,11 +30,7 @@ if (!singleInstance) {
   app.quit();
 }
 
-const boothWindow = createBoothWindowController({
-  canCloseWithoutPin: () => {
-    try { return !hasAdminPin(app.getPath('userData')); } catch { return true; }
-  },
-});
+const boothWindow = createBoothWindowController();
 let mainWindow: BrowserWindow | null = null;
 let downloadServer: Server | null = null;
 let remoteGuest: RemoteGuestService | null = null;
@@ -126,11 +121,6 @@ if (singleInstance) app.whenReady().then(async () => {
     wakePrintQueue: printQueue.wake,
     getMainWindow: () => mainWindow,
     getDownloadServer: () => downloadServer,
-    requestAppQuit: () => {
-      // A close only goes through once the controller allows it; the exit prompt already checked the PIN.
-      boothWindow.permitClose();
-      app.quit();
-    },
     remote: remoteGuest,
     dslr,
     usbLink,

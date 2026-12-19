@@ -44,7 +44,6 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .nav-tab:hover:not(:disabled) { color: var(--ink); }
 .nav-tab.active { color: var(--ink); font-weight: 600; border-bottom-color: var(--accent); }
 .nav-tab:disabled { opacity: .4; cursor: not-allowed; }
-.nav-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--warn); }
 
 .connection { display: flex; align-items: center; justify-content: flex-end; gap: 10px; min-width: 0; }
 .status-pill { display: inline-flex; align-items: center; gap: 7px; max-width: 240px; padding: 4px 10px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--inset); color: var(--ink-soft); font-size: 12px; }
@@ -92,10 +91,51 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .finished-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .finished-actions .start-button { flex: 1; }
 
-.setup-banner { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 12px 18px 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--warn-soft); color: var(--warn); font-size: 12px; font-weight: 500; }
+/* ───────────────────────────── Live Phone Monitor ───────────────────────────── */
+
+.phone-monitor-card { display: grid; gap: 12px; padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--card); }
+.phone-monitor-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.phone-monitor-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.phone-monitor-title h2 { margin: 0; font-size: 14px; font-weight: 650; color: var(--ink); }
+.phone-monitor-badge { padding: 2px 8px; border: 1px solid var(--line); border-radius: 999px; background: var(--inset); color: var(--ink-soft); font-size: 11px; font-weight: 500; }
+.phone-monitor-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.phone-monitor-qr { display: flex; align-items: center; gap: 14px; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--inset); }
+.phone-monitor-qr img { width: 96px; height: 96px; border-radius: var(--radius-sm); background: var(--ink); padding: 4px; flex: none; }
+.phone-monitor-qr strong { display: block; font-size: 13px; color: var(--ink); }
+.phone-monitor-qr span { display: block; margin-top: 4px; font-size: 12px; color: var(--ink-muted); }
+.phone-monitor-body { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 12px; align-items: stretch; }
+.phone-screen-frame { display: flex; flex-direction: column; min-height: 132px; padding: 10px 12px; border: 2px solid var(--line-strong); border-radius: var(--radius); background: var(--stage); color: var(--on-stage); gap: 8px; }
+.phone-screen-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11px; color: var(--ink-muted); }
+.phone-screen-stage { padding: 2px 8px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-weight: 650; }
+.phone-screen-frame.stage-off .phone-screen-stage { background: var(--inset); color: var(--ink-muted); }
+.phone-screen-frame.stage-paused .phone-screen-stage { background: var(--warn-soft); color: var(--warn); }
+.phone-screen-center, .phone-screen-empty { flex: 1; display: grid; place-items: center; align-content: center; text-align: center; gap: 4px; padding: 4px; }
+.phone-screen-center strong, .phone-screen-empty strong { font-size: 15px; color: var(--ink); }
+.phone-screen-center span, .phone-screen-empty span { font-size: 12px; color: var(--ink-muted); }
+.phone-screen-countdown { font-size: 36px !important; line-height: 1; color: var(--accent) !important; }
+.phone-screen-thumbs { flex: 1; display: grid; grid-template-columns: repeat(auto-fit, minmax(56px, 1fr)); gap: 8px; align-items: center; }
+.phone-screen-thumb { margin: 0; position: relative; aspect-ratio: 4 / 3; border-radius: var(--radius-sm); overflow: hidden; border: 1px solid var(--line); background: var(--inset); }
+.phone-screen-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.phone-screen-thumb figcaption { position: absolute; left: 4px; bottom: 4px; padding: 1px 6px; border-radius: 4px; background: var(--scrim); color: var(--on-stage); font-size: 10px; font-weight: 650; }
+.phone-screen-finished { flex: 1; display: flex; align-items: center; gap: 12px; }
+.phone-screen-finished img { height: 92px; width: auto; border-radius: var(--radius-sm); border: 1px solid var(--line); }
+.phone-screen-finished span { font-size: 12px; color: var(--ink-soft); }
+.phone-activity-feed { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--inset); }
+.phone-activity-feed h3 { margin: 0; font-size: 12px; font-weight: 650; color: var(--ink-soft); }
+.phone-activity-empty { margin: 0; font-size: 12px; color: var(--ink-muted); }
+.phone-activity-feed ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; max-height: 100px; overflow-y: auto; }
+.phone-activity-feed li { display: flex; align-items: baseline; gap: 8px; font-size: 12px; color: var(--ink-soft); }
+.phone-activity-feed li .mono-readout { font-size: 11px; color: var(--ink-muted); flex: none; }
+
+.phone-strip { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; padding: 10px 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--card); flex-wrap: wrap; }
+.phone-strip-main { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; font-size: 12px; }
+.phone-strip-main strong { color: var(--ink); font-weight: 650; }
+.phone-strip-detail { color: var(--ink-muted); }
+.phone-strip-event { padding: 2px 8px; border-radius: var(--radius-sm); background: var(--inset); color: var(--ink-soft); font-size: 11px; }
+.phone-strip-actions { display: flex; align-items: center; gap: 8px; }
 
 /* Optical Camera Viewfinder */
-.preview-card { flex: 1; min-height: 360px; max-height: calc(100vh - 138px); position: relative; overflow: hidden; display: flex; align-items: center; justify-content: center; border: 1px solid var(--line); border-radius: var(--radius); background: var(--stage); }
+.preview-card { flex: 1; min-height: 240px; max-height: calc(100vh - 332px); position: relative; overflow: hidden; display: flex; align-items: center; justify-content: center; border: 1px solid var(--line); border-radius: var(--radius); background: var(--stage); }
 .camera-video { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); background: var(--stage); }
 .camera-video.unmirrored, .booth-video.unmirrored { transform: none; }
 .preview-framing-guide { position: absolute; inset: 0; margin: auto; max-width: 86%; max-height: 86%; border: 1px dashed var(--on-stage); border-radius: 3px; opacity: .42; pointer-events: none; z-index: 1; }
@@ -214,24 +254,9 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .print-status.failed { color: var(--danger); font-weight: 500; }
 .print-limit-note { margin: 4px 0 0; color: var(--ink-faint); font-size: 12px; font-variant-numeric: tabular-nums; }
 
-/* ───────────────────────────── Security, Consent & Dialogs ───────────────────────────── */
-
-.admin-security-card { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 18px; padding: 20px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--card); }
-.admin-security-card > h2, .admin-security-card > p, .admin-full, .admin-actions { grid-column: 1 / -1; margin: 0; }
-.admin-security-card h2, .consent-dialog h2 { margin: 0; font-size: 16px; font-weight: 650; color: var(--ink); }
-.admin-security-card label, .consent-dialog label { display: grid; gap: 6px; color: var(--ink-soft); font-size: 12px; font-weight: 500; }
-.admin-security-card input, .admin-security-card textarea, .consent-dialog input { width: 100%; border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 8px 10px; color: var(--ink); background: var(--inset); font-size: 13px; }
-.admin-security-card input:focus, .admin-security-card textarea:focus, .consent-dialog input:focus { border-color: var(--accent); outline: none; box-shadow: 0 0 0 2px var(--ring); }
-.admin-security-card textarea { min-height: 88px; resize: vertical; }
-.admin-actions { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 4px; }
-.admin-security-card button, .consent-dialog button { height: 36px; padding: 0 14px; border: 0; border-radius: var(--radius-sm); color: var(--on-accent); background: var(--accent); font-size: 13px; font-weight: 650; cursor: pointer; }
-.admin-security-card .secondary-button, .consent-dialog .secondary-button { border: 1px solid var(--line); color: var(--ink-soft); background: var(--inset); font-weight: 500; }
-.pin-error { grid-column: 1 / -1; margin: 0; color: var(--danger); font-size: 13px; font-weight: 500; }
-.consent-retention-note { color: var(--ink-muted); font-size: 13px; }
+/* ───────────────────────────── Dialogs ───────────────────────────── */
 
 .modal-backdrop, .dialog-backdrop { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; padding: 24px; background: var(--scrim); backdrop-filter: blur(4px); }
-.consent-dialog { width: min(500px, 100%); display: grid; gap: 14px; padding: 22px; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--card); box-shadow: 0 24px 72px var(--shadow-deep); }
-.consent-copy { color: var(--ink-soft); font-size: 14px; line-height: 1.55; white-space: pre-wrap; margin: 0; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
 
 /* ───────────────────────────── Event Setup ───────────────────────────── */
@@ -416,20 +441,10 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .copy-stepper button { width: 26px; height: 26px; border: 1px solid var(--line); border-radius: 4px; background: var(--card); color: var(--ink); cursor: pointer; }
 .copy-stepper button:disabled { opacity: .4; cursor: not-allowed; }
 
-/* ───────────────────────────── Kiosk Lock Overlay ───────────────────────────── */
+/* ───────────────────────────── Full-screen Booth Shell ───────────────────────────── */
 
 .booth-app.kiosk { height: 100vh; overflow: hidden; background: var(--booth-bg); }
 .kiosk .workspace { position: fixed; inset: 0; width: 100%; margin: 0; }
-.kiosk-lock { position: fixed; right: 16px; bottom: 16px; z-index: 35; display: grid; gap: 8px; justify-items: end; }
-.kiosk-lock-button { height: 36px; display: inline-flex; align-items: center; gap: 7px; padding: 0 14px; border: 1px solid var(--booth-line); border-radius: 999px; background: var(--booth-panel); color: var(--booth-ink-soft); font-size: 12px; font-weight: 500; cursor: pointer; opacity: .7; transition: opacity .15s ease, color .15s ease, border-color .15s ease; }
-.kiosk-lock-button svg { width: 14px; height: 14px; flex: none; }
-.kiosk-lock-button:hover, .kiosk-lock-button:focus-visible { opacity: 1; color: var(--booth-ink); border-color: var(--booth-ink-soft); }
-.kiosk-lock-form { display: grid; gap: 10px; width: 248px; padding: 16px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--card); color: var(--ink); box-shadow: 0 18px 48px var(--shadow-deep); }
-.kiosk-lock-form label { display: grid; gap: 6px; color: var(--ink-soft); font-size: 12px; font-weight: 500; }
-.kiosk-lock-form input { height: 36px; padding: 0 10px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--inset); color: var(--ink); }
-.kiosk-lock-actions { display: flex; gap: 8px; }
-.kiosk-lock-actions button { flex: 1; height: 36px; border: 0; border-radius: var(--radius-sm); background: var(--accent); color: var(--on-accent); font-size: 13px; font-weight: 650; cursor: pointer; }
-.kiosk-lock-actions .secondary-button { border: 1px solid var(--line); background: var(--inset); color: var(--ink-soft); font-weight: 500; }
 
 /* ───────────────────────────── Guest Booth Flow (Darkroom Cinema) ───────────────────────────── */
 
@@ -613,7 +628,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 }
 
 @media (max-width: 720px) {
-  .event-form-grid, .admin-security-card, .camera-settings-grid { grid-template-columns: 1fr; }
+  .event-form-grid, .phone-monitor-body, .camera-settings-grid { grid-template-columns: 1fr; }
   .event-manager-heading, .recovery-card, .review-summary { align-items: flex-start; flex-direction: column; }
   .recovery-actions, .remote-actions { width: 100%; justify-content: stretch; }
   .review-grid { grid-template-columns: 1fr; }

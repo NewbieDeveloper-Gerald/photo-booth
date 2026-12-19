@@ -9,7 +9,7 @@ const TOKEN = 'abcdefghijklmnopqrstuv';
 const SERVERS: RemoteServer[] = [];
 
 const view = (overrides: Partial<Parameters<typeof buildRemoteView>[0]> = {}): RemoteView => buildRemoteView({
-  boothScreen: 'ready', operatorWorking: false, paused: false,
+  boothScreen: 'ready', paused: false,
   eventName: 'Ana & Ben', welcomeText: 'Welcome', thankYouText: 'Thanks', primaryColor: '#111111', accentColor: '#222222',
   layoutCount: 2, shotCount: 3, currentShot: 0, countdown: null,
   slots: [{ slotNumber: 1, photoId: 'p1' }, { slotNumber: 2, photoId: 'p2' }], shareUrl: '', now: 1,

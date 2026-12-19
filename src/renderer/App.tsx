@@ -9,16 +9,14 @@ import type { LinkChannel, SendLinkOutcome, UploadQueueSummary } from '../featur
 import { BoothFlow } from './booth/BoothFlow';
 import { templateToBooth } from './booth/booth-templates';
 import type { BoothGalleryItem } from './booth/booth-types';
-import { AdminSecurityCard } from './components/AdminSecurityCard';
-import { AnalyticsCard } from './components/AnalyticsCard';
 import { CameraSettingsCard } from './components/CameraSettingsCard';
 import { CameraSourceCard } from './components/CameraSourceCard';
 import { ConfirmAction } from './components/ConfirmAction';
 import { EventSetupCard } from './components/EventSetupCard';
-import { ExitDialog } from './components/ExitDialog';
 import { FilterPicker } from './components/FilterPicker';
 import { HotkeyHelp } from './components/HotkeyHelp';
 import { LayoutPicker } from './components/LayoutPicker';
+import { PhoneMonitorCard, type PhoneActivityEntry } from './components/PhoneMonitorCard';
 import { PrinterProfileCard } from './components/PrinterProfileCard';
 import { PrintQueueCard } from './components/PrintQueueCard';
 import { RecoveryCard } from './components/RecoveryCard';
@@ -41,14 +39,13 @@ import { readPreference, savePreference } from './lib/preferences';
 import { DEFAULT_ACCENT_COLOR, DEFAULT_PRIMARY_COLOR, DEFAULT_THANK_YOU_TEXT, DEFAULT_WELCOME_TEXT } from '../shared/constants/branding-defaults';
 import { MAX_DISK_WARNING_GB, PRINT_QUEUE_POLL_MS, UPLOAD_STATUS_POLL_MS } from '../shared/constants/limits';
 import { toErrorMessage } from '../shared/errors';
-import type { AdminPinAttempt } from '../shared/types/admin-pin';
 import type { ActiveEvent, EventSettings } from '../shared/types/event';
 import type { RemoteCommand } from '../shared/types/remote-guest';
 import type { UnfinishedSession } from '../shared/types/session';
 
-type OperatorTab = 'studio' | 'event' | 'hardware' | 'sharing';
+type WorkspaceTab = 'studio' | 'event' | 'hardware' | 'sharing';
 
-const OPERATOR_TABS: Array<{ id: OperatorTab; label: string }> = [
+const WORKSPACE_TABS: Array<{ id: WorkspaceTab; label: string }> = [
   { id: 'studio', label: 'Studio' },
   { id: 'event', label: 'Event' },
   { id: 'hardware', label: 'Hardware' },
@@ -62,13 +59,6 @@ const ICON_CAMERA = (
   </svg>
 );
 
-const ICON_LOCK = (
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
-    <rect x="5" y="11" width="14" height="10" rx="2" />
-    <path d="M8 11V7a4 4 0 0 1 8 0v4" />
-  </svg>
-);
-
 const resolutionOptions: Array<{ value: CameraResolution; label: string }> = [
   { value: 'best', label: 'Best available' },
   { value: '1280x720', label: 'HD · 1280 × 720' },
@@ -77,7 +67,7 @@ const resolutionOptions: Array<{ value: CameraResolution; label: string }> = [
 ];
 
 export function App(): React.JSX.Element {
-  const [activeTab, setActiveTab] = useState<OperatorTab>('studio');
+  const [activeTab, setActiveTab] = useState<WorkspaceTab>('studio');
   const [captureMode, setCaptureMode] = useState<CaptureMode>('photo');
   const [countdownSeconds, setCountdownSeconds] = useState(5);
   const [nextShotCountdown, setNextShotCountdown] = useState(3);
@@ -117,20 +107,21 @@ export function App(): React.JSX.Element {
   const [retention, setRetention] = useState<RetentionStatus | null>(null);
   const [galleryPasswordDraft, setGalleryPasswordDraft] = useState('');
   const [galleryLink, setGalleryLink] = useState('');
-  const [pinConfigured, setPinConfigured] = useState(false);
-  const [adminLocked, setAdminLocked] = useState(false);
-  const [showUnlock, setShowUnlock] = useState(false);
-  const [pinDraft, setPinDraft] = useState('');
-  const [pinConfirm, setPinConfirm] = useState('');
-  const [currentPinDraft, setCurrentPinDraft] = useState('');
-  const [pinError, setPinError] = useState('');
+  const [boothViewOpen, setBoothViewOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [boothMenuOpen, setBoothMenuOpen] = useState(false);
   const [sharePromptOpen, setSharePromptOpen] = useState(false);
   const [gallery, setGallery] = useState<BoothGalleryItem[]>([]);
   const [galleryBusy, setGalleryBusy] = useState(false);
-  const [exitPrompt, setExitPrompt] = useState(false);
-  const [exitPin, setExitPin] = useState('');
+  const [phoneActivity, setPhoneActivity] = useState<PhoneActivityEntry[]>([]);
+  const activityIdRef = useRef(0);
+  const prevClientsRef = useRef<number | null>(null);
+
+  const recordPhoneActivity = useCallback((label: string): void => {
+    const id = ++activityIdRef.current;
+    const time = new Date().toLocaleTimeString([], { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    setPhoneActivity((current) => [{ id, time, label }, ...current].slice(0, 8));
+  }, []);
 
   const clearCountdownRef = useRef<() => void>(() => undefined);
   const clearCountdownBridge = useCallback(() => clearCountdownRef.current(), []);
@@ -141,7 +132,7 @@ export function App(): React.JSX.Element {
     tetherStatus, simulatedCameraEnabled,
     initializeCamera, stopCurrentStream, refreshCameras, refreshTetherStatus,
     handleCameraChange, handleResolutionChange, handleSimulatedCameraToggle, useWebcamFallback,
-  } = useCameraController({ adminLocked, errorMessage, setStatus, setErrorMessage, clearCountdown: clearCountdownBridge });
+  } = useCameraController({ boothViewOpen, errorMessage, setStatus, setErrorMessage, clearCountdown: clearCountdownBridge });
 
   const loadLayoutDocument = useCallback(async (templateId: string): Promise<TemplateDocument> => {
     if (window.photobooth) return window.photobooth.getTemplate(templateId);
@@ -195,11 +186,10 @@ export function App(): React.JSX.Element {
     event, eventLogoDataUrl, selectedLayoutId, selectedFilterId,
     captureMode, countdownSeconds, nextShotCountdown, soundEnabled, localWifiShare,
     diskWarningGB, downloadBaseUrl, selectedPrinterName,
-    pinConfigured, adminLocked, layoutChoicesCount: layoutChoices.length, shareTimerPaused: sharePromptOpen, unfinishedSessions,
+    boothViewOpen, layoutChoicesCount: layoutChoices.length, shareTimerPaused: sharePromptOpen, unfinishedSessions,
     loadLayoutDocument, sendPrintJob, onResetPrintJobId: resetPrintJobId, refreshUnfinishedSessions, refreshUploadQueue,
     setEvent, setSelectedLayoutId, setStatus, setErrorMessage, setPrintStatus,
-    setQueueWarning, setAdminLocked, setShowUnlock,
-    setBoothMenuOpen, setGalleryBusy,
+    setQueueWarning, setBoothMenuOpen, setGalleryBusy,
   });
   clearCountdownRef.current = session.clearCountdown;
 
@@ -282,11 +272,6 @@ export function App(): React.JSX.Element {
       if (savedMirror === 'off') setMirrorPreview(false);
       if (savedGuide === 'off') setFramingGuide(false);
       if (savedLocalWifi === 'off') setLocalWifiShare(false);
-      if (window.photobooth) {
-        const configured = await window.photobooth.hasAdminPin().catch(() => false);
-        setPinConfigured(configured);
-        setAdminLocked(configured);
-      }
       if (savedPrinter) setSelectedPrinterName(savedPrinter);
       if (window.photobooth) {
         const availablePrinters = await window.photobooth.listPrinters().catch(() => []);
@@ -335,8 +320,6 @@ export function App(): React.JSX.Element {
     void initialize();
     return () => { cancelled = true; stopCurrentStream(); };
   }, []);
-
-  useEffect(() => window.photobooth?.onExitRequested(() => { setExitPrompt(true); setExitPin(''); setPinError(''); }), []);
 
   const loadEventBrand = async (active: ActiveEvent): Promise<void> => {
     setEvent(active); setEventDraft(active); setSelectedLayoutId(active.defaultLayoutId);
@@ -394,38 +377,6 @@ export function App(): React.JSX.Element {
         setEventMessage('Logo copied into the booth event assets.');
       }
     } catch (error) { setEventMessage(toErrorMessage(error, 'Could not add logo.')); }
-  };
-
-  const pinRefusal = (attempt: Extract<AdminPinAttempt, { ok: false }>): string => attempt.reason === 'locked'
-    ? `Too many wrong PINs. Try again in ${Math.ceil(attempt.retryInMs / 1000)} s.`
-    : `Incorrect admin PIN. ${attempt.attemptsRemaining} ${attempt.attemptsRemaining === 1 ? 'try' : 'tries'} left.`;
-
-  const savePin = async (): Promise<void> => {
-    if (!window.photobooth) return;
-    if (!/^\d{6,12}$/.test(pinDraft) || pinDraft !== pinConfirm) { setPinError('Enter matching PINs of 6 to 12 digits.'); return; }
-    try {
-      await window.photobooth.setAdminPin(pinDraft, pinConfigured ? currentPinDraft : '');
-      setPinConfigured(true); setAdminLocked(false);
-      setPinError('Admin PIN saved. Lock the booth before guests use it.');
-      setPinDraft(''); setPinConfirm(''); setCurrentPinDraft('');
-    } catch (error) { setPinError(toErrorMessage(error, 'Could not save admin PIN.')); }
-  };
-
-  const unlockAdmin = async (): Promise<void> => {
-    if (!window.photobooth) return;
-    const attempt = await window.photobooth.verifyAdminPin(currentPinDraft)
-      .catch((): AdminPinAttempt => ({ ok: false, reason: 'wrong-pin', attemptsRemaining: 0, lockedUntil: null, retryInMs: 0 }));
-    if (!attempt.ok) { setPinError(pinRefusal(attempt)); return; }
-    if (session.screen === 'template' || session.screen === 'browse') session.setScreen('ready');
-    setAdminLocked(false); setShowUnlock(false); setCurrentPinDraft(''); setPinError('');
-  };
-
-  const submitExit = async (): Promise<void> => {
-    if (!window.photobooth) return;
-    const attempt = await window.photobooth.exitKioskWithPin(exitPin)
-      .catch((): AdminPinAttempt => ({ ok: false, reason: 'wrong-pin', attemptsRemaining: 0, lockedUntil: null, retryInMs: 0 }));
-    if (!attempt.ok) { setPinError(`${pinRefusal(attempt)} The booth stays locked.`); return; }
-    setExitPrompt(false);
   };
 
   const handlePrinterChange = (printerName: string): void => {
@@ -678,7 +629,6 @@ export function App(): React.JSX.Element {
       : (session.screen === 'capturing' || session.screen === 'processing') ? 'capturing'
         : session.screen === 'review' ? 'review'
           : session.screen === 'finished' ? 'finished' : 'ready',
-    operatorWorking: !adminLocked,
     paused: Boolean(errorMessage),
     eventName: event?.name ?? '',
     welcomeText: event?.welcomeText ?? '',
@@ -702,13 +652,37 @@ export function App(): React.JSX.Element {
   });
 
   const handleRemoteCommand = (command: RemoteCommand): void => {
-    if (command.type === 'start') { session.handleStartSession({ fromRemote: true }); return; }
-    if (command.type === 'selectTemplate') { void session.startSessionWithLayout(command.layoutId); return; }
-    if (command.type === 'continue') { void session.handleContinue(); return; }
-    if (command.type === 'done') { session.returnToReady(); return; }
-    if (command.type === 'reprint') { void handleReprint(); return; }
+    if (command.type === 'start') {
+      recordPhoneActivity('Tapped Start on phone');
+      session.handleStartSession({ fromRemote: true });
+      return;
+    }
+    if (command.type === 'selectTemplate') {
+      const picked = layoutChoices.find((choice) => choice.id === command.layoutId)?.name ?? command.layoutId;
+      recordPhoneActivity(`Picked template "${picked}"`);
+      void session.startSessionWithLayout(command.layoutId);
+      return;
+    }
+    if (command.type === 'continue') {
+      recordPhoneActivity('Tapped Done / Continue on phone');
+      void session.handleContinue();
+      return;
+    }
+    if (command.type === 'done') {
+      recordPhoneActivity('Started new session on phone');
+      session.returnToReady();
+      return;
+    }
+    if (command.type === 'reprint') {
+      recordPhoneActivity('Tapped Print on phone');
+      void handleReprint();
+      return;
+    }
     const slot = session.reviewRecord?.slots.find((candidate) => candidate.slotNumber === command.slotNumber);
-    if (slot) void session.handleRetake(slot);
+    if (slot) {
+      recordPhoneActivity(`Retook Photo ${slot.slotNumber} on phone`);
+      void session.handleRetake(slot);
+    }
   };
 
   const { remoteInfo, remoteError, remoteQrUrl, handleRemoteToggle, handleRemoteRotateLink } = useRemoteGuestSync({
@@ -716,26 +690,34 @@ export function App(): React.JSX.Element {
   });
 
   useEffect(() => {
+    const clients = remoteInfo?.clients ?? 0;
+    if (prevClientsRef.current !== null && prevClientsRef.current !== clients) {
+      recordPhoneActivity(clients > prevClientsRef.current ? 'Phone connected' : 'Phone disconnected');
+    }
+    prevClientsRef.current = clients;
+  }, [remoteInfo?.clients, recordPhoneActivity]);
+
+  useEffect(() => {
     const bridge = window.photobooth;
-    if (!bridge || session.screen !== 'ready' || adminLocked) return;
+    if (!bridge || session.screen !== 'ready' || boothViewOpen) return;
     let cancelled = false;
     const timer = window.setInterval(() => {
       void bridge.getUsbLinkStatus().then((next) => { if (!cancelled && next) setUsbLink(next); }).catch(() => undefined);
     }, 4000);
     return () => { cancelled = true; window.clearInterval(timer); };
-  }, [session.screen, adminLocked]);
+  }, [session.screen, boothViewOpen]);
 
-  const lockGuestMode = (): void => {
+  const openBoothView = (): void => {
     if (session.screen !== 'ready') return;
     setErrorMessage('');
-    setAdminLocked(true); session.setScreen('ready'); setBoothMenuOpen(false);
-    setShowUnlock(false); setPinDraft(''); setPinConfirm(''); setCurrentPinDraft(''); setPinError('');
+    setBoothViewOpen(true);
+    session.setScreen('ready');
+    setBoothMenuOpen(false);
   };
 
   const runHotkey = (action: ReturnType<typeof matchHotkey>): void => {
     if (!action) return;
     if (action === 'restart-session') {
-      if (adminLocked) { setShowUnlock(true); setPinError('Unlock the settings before restarting a session.'); return; }
       if (!session.sessionId || (session.screen !== 'capturing' && session.screen !== 'review')) { setStatus('No session to restart.'); return; }
       void session.abandonForIdle(session.sessionId);
       setStatus('Session restarted; saved photos were backed up.');
@@ -753,10 +735,7 @@ export function App(): React.JSX.Element {
         setQueueWarning(skipped === 0 ? 'No uploads were waiting.' : `Skipped ${skipped} waiting upload${skipped === 1 ? '' : 's'}.`);
         return refreshUploadQueue();
       }).catch((error: unknown) => setQueueWarning(toErrorMessage(error, 'Could not skip the uploads.')));
-      return;
     }
-    if (adminLocked) { setShowUnlock(true); setPinError(''); }
-    else setStatus('Settings are already unlocked.');
   };
 
   const runHotkeyRef = useRef(runHotkey);
@@ -780,39 +759,38 @@ export function App(): React.JSX.Element {
           : session.screen === 'processing' ? 'processing'
             : session.screen === 'browse' ? 'browse' : 'share';
 
-  const effectiveTab: OperatorTab = session.screen === 'ready' ? activeTab : 'studio';
+  const effectiveTab: WorkspaceTab = activeTab;
 
   return (
-    <main className={`booth-app${adminLocked ? ' kiosk' : ''}`} style={{ '--event-primary': event?.primaryColor ?? DEFAULT_PRIMARY_COLOR, '--event-accent': event?.accentColor ?? DEFAULT_ACCENT_COLOR } as React.CSSProperties}>
-      {!adminLocked && <header className="topbar">
+    <main className={`booth-app${boothViewOpen ? ' kiosk' : ''}`} style={{ '--event-primary': event?.primaryColor ?? DEFAULT_PRIMARY_COLOR, '--event-accent': event?.accentColor ?? DEFAULT_ACCENT_COLOR } as React.CSSProperties}>
+      {!boothViewOpen && <header className="topbar">
         <div className="brand">
           <span className="brand-mark">B</span>
           <span className="brand-name">Boothwright</span>
           {event?.name && <span className="brand-event">{event.name}</span>}
         </div>
         <nav className="nav-tabs" role="tablist" aria-label="Workspace sections">
-          {OPERATOR_TABS.map((tab) => (
+          {WORKSPACE_TABS.map((tab) => (
             <button
               key={tab.id}
               type="button"
               role="tab"
               aria-selected={effectiveTab === tab.id}
               className={`nav-tab${effectiveTab === tab.id ? ' active' : ''}`}
-              disabled={session.screen !== 'ready'}
               onClick={() => setActiveTab(tab.id)}
             >
               {tab.label}
-              {tab.id === 'sharing' && !pinConfigured && <span className="nav-dot" aria-hidden="true" />}
             </button>
           ))}
         </nav>
         <div className="connection">
           <span className="status-pill"><span className={`connection-dot ${cameraReady ? 'online' : ''}`} /><span>{status}</span></span>
-          {pinConfigured && <button type="button" className="start-button topbar-launch" disabled={session.screen !== 'ready'} onClick={lockGuestMode}>Launch Booth</button>}
+          <button type="button" className="secondary-button topbar-launch" onClick={() => setHelpOpen(true)}>Shortcuts</button>
+          <button type="button" className="start-button topbar-launch" disabled={session.screen !== 'ready'} onClick={openBoothView}>Full-screen Booth</button>
         </div>
       </header>}
-      <section className={`workspace${adminLocked ? ' booth-workspace' : effectiveTab === 'studio' ? ' studio-workspace' : ''}`}>
-        {adminLocked ? <BoothFlow
+      <section className={`workspace${boothViewOpen ? ' booth-workspace' : effectiveTab === 'studio' ? ' studio-workspace' : ''}`}>
+        {boothViewOpen ? <BoothFlow
           screen={boothScreen}
           eventName={event?.name ?? 'Boothwright'}
           templates={boothTemplates}
@@ -864,8 +842,8 @@ export function App(): React.JSX.Element {
           onSendLink={sendLinkFor}
           onOpenBrowse={() => { setBoothMenuOpen(false); session.setScreen('browse'); }}
           onCloseBrowse={() => { setBoothMenuOpen(false); session.setScreen('ready'); }}
-          onOpenSettings={() => { setBoothMenuOpen(false); setShowUnlock(true); }}
-          onExit={() => { setBoothMenuOpen(false); setExitPrompt(true); setExitPin(''); setPinError(''); }}
+          onOpenSettings={() => { setBoothMenuOpen(false); if (session.screen === 'template' || session.screen === 'browse') session.setScreen('ready'); setBoothViewOpen(false); }}
+          onExit={() => { setBoothMenuOpen(false); setBoothViewOpen(false); }}
         /> : (<>
           {/* Keep the Studio pane mounted so the live <video> element never detaches across tab switches. */}
           <div className="tab-pane studio-desk" role="tabpanel" hidden={effectiveTab !== 'studio'}>
@@ -926,6 +904,18 @@ export function App(): React.JSX.Element {
                   <button type="button" className="tool-pill" onClick={() => { setStudioGalleryOpen(true); void refreshBoothGallery(); }}>Gallery{gallery.length ? ` (${gallery.length})` : ''}</button>
                 </div>
               </div>
+              <PhoneMonitorCard
+                info={remoteInfo}
+                view={remoteView}
+                qrUrl={remoteQrUrl}
+                error={remoteError}
+                busy={session.busy}
+                reviewImages={session.reviewImages}
+                finishedUrl={session.finalOutputUrl}
+                activity={phoneActivity}
+                onToggle={(enabled) => void handleRemoteToggle(enabled)}
+                onRotate={() => void handleRemoteRotateLink()}
+              />
               {session.screen === 'capturing' && <SlotProgress slotCount={slotCount} currentSlot={session.currentSlot} capturedSlots={session.capturedSlots} />}
               {session.screen === 'review' && session.reviewRecord && <ReviewSection record={session.reviewRecord} images={session.reviewImages} isBusy={isBusy} cameraReady={cameraReady} onRetake={(slot) => void session.handleRetake(slot)} onRevert={(slot) => void session.handleRevert(slot)} />}
               {session.screen === 'finished' && (session.animationUrl || session.animationNote) && <div className="animation-extra" aria-label="Animated extra">
@@ -950,20 +940,13 @@ export function App(): React.JSX.Element {
                 </div>
               </div>
 
-              {!pinConfigured && session.screen === 'ready' && (
-                <div className="setup-banner" role="status">
-                  <span>Set an admin PIN to enable guest sessions.</span>
-                  <button type="button" className="secondary-button" onClick={() => setActiveTab('sharing')}>Set up PIN</button>
-                </div>
-              )}
-
               {session.screen === 'ready' && unfinishedSessions.length > 0 && <RecoveryCard session={unfinishedSessions[0]!} busy={session.busy} cameraReady={cameraReady} onResume={() => void session.handleResumeSession(unfinishedSessions[0]!)} onDiscard={() => void session.handleDiscardSession(unfinishedSessions[0]!)} />}
 
               <div className="inspector-section">
                 <div className="inspector-primary-action">
                   {session.screen === 'review' ? <button className="start-button full-width" type="button" onClick={() => void session.handleContinue()} disabled={isBusy}>Continue to print</button>
                     : session.screen === 'finished' ? <div className="finished-actions"><button className="start-button" type="button" onClick={() => session.returnToReady()} disabled={session.busy}>New session</button><button className="secondary-button" type="button" onClick={() => void handleReprint()} disabled={session.busy || !selectedPrinterName}>Reprint</button><ConfirmAction className="secondary-button" label="Delete" question="Delete this session and its photos?" confirmLabel="Yes, delete session" onConfirm={() => void session.handleDeleteSession()} disabled={session.busy} /></div>
-                      : <button className="start-button full-width" type="button" onClick={() => session.handleStartSession()} disabled={!cameraReady || !event || !pinConfigured || isBusy || unfinishedSessions.length > 0}>Start session</button>}
+                      : <button className="start-button full-width" type="button" onClick={() => session.handleStartSession()} disabled={!cameraReady || !event || isBusy || unfinishedSessions.length > 0}>Start session</button>}
                 </div>
                 {session.screen === 'finished' && <p className={`print-status ${printStatus.startsWith('Failed') ? 'failed' : printStatus.startsWith('Done') ? 'done' : ''}`} role="status">{printStatus}</p>}
                 {session.screen === 'finished' && event && <p className="print-limit-note">Prints this session: {usedSessionPrints} of {event.printLimitPerSession}{printSummary?.paperWarning ? ` · ${printSummary.paperWarning}` : ''}</p>}
@@ -985,6 +968,19 @@ export function App(): React.JSX.Element {
 
           {effectiveTab === 'event' && (
             <div className="tab-pane" role="tabpanel">
+              <PhoneMonitorCard
+                info={remoteInfo}
+                view={remoteView}
+                qrUrl={remoteQrUrl}
+                error={remoteError}
+                busy={session.busy}
+                reviewImages={session.reviewImages}
+                finishedUrl={session.finalOutputUrl}
+                activity={phoneActivity}
+                compact
+                onToggle={(enabled) => void handleRemoteToggle(enabled)}
+                onRotate={() => void handleRemoteRotateLink()}
+              />
               <EventSetupCard
                 event={event}
                 events={events}
@@ -1014,6 +1010,19 @@ export function App(): React.JSX.Element {
 
           {effectiveTab === 'hardware' && (
             <div className="tab-pane" role="tabpanel">
+              <PhoneMonitorCard
+                info={remoteInfo}
+                view={remoteView}
+                qrUrl={remoteQrUrl}
+                error={remoteError}
+                busy={session.busy}
+                reviewImages={session.reviewImages}
+                finishedUrl={session.finalOutputUrl}
+                activity={phoneActivity}
+                compact
+                onToggle={(enabled) => void handleRemoteToggle(enabled)}
+                onRotate={() => void handleRemoteRotateLink()}
+              />
               <div className="tab-header">
                 <h1>Hardware</h1>
                 <p className="subheading">Camera host, preview quality, printers, and storage alerts.</p>
@@ -1057,23 +1066,23 @@ export function App(): React.JSX.Element {
 
           {effectiveTab === 'sharing' && (
             <div className="tab-pane" role="tabpanel">
+              <PhoneMonitorCard
+                info={remoteInfo}
+                view={remoteView}
+                qrUrl={remoteQrUrl}
+                error={remoteError}
+                busy={session.busy}
+                reviewImages={session.reviewImages}
+                finishedUrl={session.finalOutputUrl}
+                activity={phoneActivity}
+                compact
+                onToggle={(enabled) => void handleRemoteToggle(enabled)}
+                onRotate={() => void handleRemoteRotateLink()}
+              />
               <div className="tab-header">
-                <h1>Sharing &amp; access</h1>
-                <p className="subheading">Guest download links, secondary screens, sync queue, and operator PIN.</p>
+                <h1>Sharing &amp; phone screen</h1>
+                <p className="subheading">Guest download links, phone screen pairing, and sync queue.</p>
               </div>
-              {!pinConfigured && <AdminSecurityCard
-                pinConfigured={pinConfigured}
-                pinDraft={pinDraft}
-                pinConfirm={pinConfirm}
-                currentPinDraft={currentPinDraft}
-                pinError={pinError}
-                onPinDraftChange={setPinDraft}
-                onPinConfirmChange={setPinConfirm}
-                onCurrentPinChange={setCurrentPinDraft}
-                onSavePin={() => void savePin()}
-                onLockGuestMode={lockGuestMode}
-                onOpenHelp={() => setHelpOpen(true)}
-                onRequestExit={() => { setExitPrompt(true); setExitPin(''); setPinError(''); }} />}
               <section className="panel" aria-label="Guests and sharing">
                 <h2>Guest sharing &amp; sync</h2>
                 <div className="settings-bar">
@@ -1102,26 +1111,9 @@ export function App(): React.JSX.Element {
                     if (!next?.portForwarded) throw new Error(next?.reason ?? 'Could not open the screen over USB.');
                   }}
                   onDisconnect={async () => { if (window.photobooth) setUsbLink(await window.photobooth.disconnectUsbLink()); }} />
-                <AnalyticsCard downloadBaseUrl={downloadBaseUrl} />
                 {uploadQueue && <UploadQueueCard summary={uploadQueue} />}
                 {retention && <RetentionNote status={retention} />}
               </section>
-              {pinConfigured && <section className="panel" aria-label="Operator access">
-                <h2>Operator access</h2>
-                <AdminSecurityCard
-                  pinConfigured={pinConfigured}
-                  pinDraft={pinDraft}
-                  pinConfirm={pinConfirm}
-                  currentPinDraft={currentPinDraft}
-                  pinError={pinError}
-                  onPinDraftChange={setPinDraft}
-                  onPinConfirmChange={setPinConfirm}
-                  onCurrentPinChange={setCurrentPinDraft}
-                  onSavePin={() => void savePin()}
-                  onLockGuestMode={lockGuestMode}
-                  onOpenHelp={() => setHelpOpen(true)}
-                  onRequestExit={() => { setExitPrompt(true); setExitPin(''); setPinError(''); }} />
-              </section>}
             </div>
           )}
 
@@ -1148,20 +1140,9 @@ export function App(): React.JSX.Element {
           />
         </>)}
         {helpOpen && <HotkeyHelp onClose={() => setHelpOpen(false)} />}
-        {exitPrompt && <ExitDialog pin={exitPin} error={pinError} onPinChange={setExitPin} onCancel={() => { setExitPrompt(false); setExitPin(''); setPinError(''); }} onSubmit={() => void submitExit()} />}
-        {!adminLocked && queueWarning && <p className="camera-error" role="alert"><span>{queueWarning}</span><button type="button" onClick={() => setQueueWarning('')}>Dismiss</button></p>}
-        {!adminLocked && errorMessage && <p className="camera-error" role="alert"><span>{errorMessage}</span><span className="camera-error-actions"><button type="button" onClick={() => void refreshCameras()}>Retry</button><button type="button" onClick={() => setErrorMessage('')}>Dismiss</button></span></p>}
+        {!boothViewOpen && queueWarning && <p className="camera-error" role="alert"><span>{queueWarning}</span><button type="button" onClick={() => setQueueWarning('')}>Dismiss</button></p>}
+        {!boothViewOpen && errorMessage && <p className="camera-error" role="alert"><span>{errorMessage}</span><span className="camera-error-actions"><button type="button" onClick={() => void refreshCameras()}>Retry</button><button type="button" onClick={() => setErrorMessage('')}>Dismiss</button></span></p>}
       </section>
-      {adminLocked && <div className="kiosk-lock">
-        {showUnlock ? <div className="kiosk-lock-form">
-          <label>Admin PIN<input aria-label="Admin PIN to unlock settings" type="password" inputMode="numeric" maxLength={12} autoComplete="current-password" value={currentPinDraft} onChange={(e) => setCurrentPinDraft(e.target.value.replace(/\D/g, ''))} onKeyDown={(e) => { if (e.key === 'Enter') void unlockAdmin(); }} /></label>
-          {pinError && <p className="pin-error" role="alert">{pinError}</p>}
-          <div className="kiosk-lock-actions">
-            <button type="button" className="secondary-button" onClick={() => { setShowUnlock(false); setCurrentPinDraft(''); setPinError(''); }}>Cancel</button>
-            <button type="button" onClick={() => void unlockAdmin()}>Unlock</button>
-          </div>
-        </div> : <button type="button" className="kiosk-lock-button" aria-label="Operator unlock" onClick={() => { setShowUnlock(true); setPinError(''); }}>{ICON_LOCK}<span>Operator</span></button>}
-      </div>}
     </main>
   );
 }

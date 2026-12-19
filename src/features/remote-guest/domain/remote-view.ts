@@ -3,8 +3,6 @@ import type { RemoteCommand, RemoteStage, RemoteTemplateChoice, RemoteView } fro
 /** Everything the booth knows that the customer screen is allowed to display. */
 export type RemoteViewInput = {
   boothScreen: 'ready' | 'template' | 'capturing' | 'review' | 'finished';
-  /** True while the operator has the settings unlocked: the booth is being worked on. */
-  operatorWorking: boolean;
   paused: boolean;
   eventName: string;
   welcomeText: string;
@@ -42,11 +40,8 @@ export function buildRemoteView(input: RemoteViewInput): RemoteView {
     shareUrl: input.shareUrl,
     updatedAt: input.now,
   };
-  if (input.operatorWorking) {
-    return { ...base, stage: 'busy', currentShot: 0, countdown: null, slots: [], message: 'The booth is being set up. Please wait a moment.' };
-  }
   if (input.paused) {
-    return { ...base, stage: 'paused', currentShot: 0, countdown: null, slots: [], message: 'The booth is paused. Ask the operator to continue.' };
+    return { ...base, stage: 'paused', currentShot: 0, countdown: null, slots: [], message: 'The booth is paused.' };
   }
   switch (input.boothScreen) {
     case 'template':

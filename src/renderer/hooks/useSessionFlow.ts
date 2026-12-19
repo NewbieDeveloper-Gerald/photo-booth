@@ -41,8 +41,7 @@ type UseSessionFlowOptions = {
   diskWarningGB: string;
   downloadBaseUrl: string;
   selectedPrinterName: string;
-  pinConfigured: boolean;
-  adminLocked: boolean;
+  boothViewOpen: boolean;
   layoutChoicesCount: number;
   shareTimerPaused: boolean;
   unfinishedSessions: UnfinishedSession[];
@@ -57,8 +56,6 @@ type UseSessionFlowOptions = {
   setErrorMessage: (message: string) => void;
   setPrintStatus: (status: string) => void;
   setQueueWarning: (warning: string) => void;
-  setAdminLocked: (locked: boolean) => void;
-  setShowUnlock: (show: boolean) => void;
   setBoothMenuOpen: (open: boolean) => void;
   setGalleryBusy: (busy: boolean) => void;
 };
@@ -74,7 +71,7 @@ export function useSessionFlow(options: UseSessionFlowOptions) {
     captureMode = 'photo', countdownSeconds, nextShotCountdown = 3,
     soundEnabled = true, localWifiShare = true,
     diskWarningGB, downloadBaseUrl, selectedPrinterName,
-    pinConfigured, adminLocked, layoutChoicesCount, shareTimerPaused, unfinishedSessions,
+    boothViewOpen, layoutChoicesCount, shareTimerPaused, unfinishedSessions,
     loadLayoutDocument, sendPrintJob, onResetPrintJobId, refreshUnfinishedSessions, refreshUploadQueue,
     setEvent, setSelectedLayoutId, setStatus, setErrorMessage, setPrintStatus,
     setQueueWarning,
@@ -86,8 +83,8 @@ export function useSessionFlow(options: UseSessionFlowOptions) {
   const reviewUrls = useRef<string[]>([]);
   const burstFrames = useRef<string[]>([]);
   const watermarkLogo = useRef<HTMLImageElement | null>(null);
-  const adminLockedRef = useRef(adminLocked);
-  adminLockedRef.current = adminLocked;
+  const boothViewOpenRef = useRef(boothViewOpen);
+  boothViewOpenRef.current = boothViewOpen;
   const sessionRunRef = useRef(0);
   const filterRunRef = useRef(0);
   const activeModeRef = useRef<CaptureMode>('photo');
@@ -205,7 +202,8 @@ export function useSessionFlow(options: UseSessionFlowOptions) {
   const { resetActivity } = useIdleTimeout({
     timeoutMs: SESSION_IDLE_TIMEOUT_MS,
     enabled: (((screen === 'capturing' || screen === 'review') && Boolean(sessionId))
-      || (adminLocked && (screen === 'template' || screen === 'browse'))) && retakeBusySlot === null,
+      || screen === 'template'
+      || (boothViewOpen && screen === 'browse')) && retakeBusySlot === null,
     onIdle: () => { void abandonForIdle(sessionId); },
   });
 
@@ -355,7 +353,7 @@ export function useSessionFlow(options: UseSessionFlowOptions) {
       await saveAnimationFor(activeSessionId, effectiveAnimatedOutput, runId, (imagesOverride ?? reviewImages).map((image) => image.url));
     } catch (error) {
       setErrorMessage(toErrorMessage(error, 'Could not build the finished layout. Your photos are safe.'));
-      if (adminLockedRef.current) setScreen('ready');
+      if (boothViewOpenRef.current) setScreen('ready');
     }
     finally { setBusy(false); }
   };
@@ -513,15 +511,14 @@ export function useSessionFlow(options: UseSessionFlowOptions) {
   };
 
   const handleStartSession = (startOptions?: { fromRemote?: boolean }): void => {
-    if (!pinConfigured) { setErrorMessage('Set an admin PIN before starting guest sessions.'); return; }
     if (!cameraReady || !window.photobooth) {
       setErrorMessage(!cameraReady ? 'Connect a camera before starting a session.' : 'Start a session in the desktop app.');
       return;
     }
-    if (unfinishedSessions.length > 0) { setErrorMessage('A session needs the operator. Please ask.'); return; }
+    if (unfinishedSessions.length > 0) { setErrorMessage('Resume or discard the unfinished session first.'); return; }
     setErrorMessage('');
     setBoothMenuOpen(false);
-    if ((adminLocked || startOptions?.fromRemote) && layoutChoicesCount >= 1) setScreen('template');
+    if ((boothViewOpen || startOptions?.fromRemote) && layoutChoicesCount >= 1) setScreen('template');
     else void startSessionWithLayout(selectedLayoutId);
   };
 
@@ -692,21 +689,21 @@ export function useSessionFlow(options: UseSessionFlowOptions) {
   returnToReadyRef.current = returnToReady;
 
   useEffect(() => {
-    if (screen !== 'finished' || !adminLocked) return undefined;
+    if (screen !== 'finished' || !boothViewOpen) return undefined;
     setShareSecondsLeft(SHARE_SECONDS);
     return undefined;
-  }, [screen, adminLocked]);
+  }, [screen, boothViewOpen]);
 
   useEffect(() => {
-    if (screen !== 'finished' || !adminLocked || shareTimerPaused) return undefined;
+    if (screen !== 'finished' || !boothViewOpen || shareTimerPaused) return undefined;
     const timer = window.setInterval(() => setShareSecondsLeft((left) => Math.max(0, left - 1)), 1000);
     return () => window.clearInterval(timer);
-  }, [screen, adminLocked, shareTimerPaused]);
+  }, [screen, boothViewOpen, shareTimerPaused]);
 
   useEffect(() => {
-    if (screen !== 'finished' || !adminLocked || shareTimerPaused || shareSecondsLeft > 0) return;
+    if (screen !== 'finished' || !boothViewOpen || shareTimerPaused || shareSecondsLeft > 0) return;
     returnToReadyRef.current();
-  }, [screen, adminLocked, shareTimerPaused, shareSecondsLeft]);
+  }, [screen, boothViewOpen, shareTimerPaused, shareSecondsLeft]);
 
   const handleDeleteSession = async (): Promise<void> => {
     if (!window.photobooth || !sessionId) return;
