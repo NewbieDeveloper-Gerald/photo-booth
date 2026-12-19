@@ -4,13 +4,11 @@ import type { AnimatedOutput } from '../../features/animation';
 import { defaultLayoutIdForShots } from '../../features/events';
 import type { TemplateSummary } from '../../features/layouts';
 import {
-  MAX_ATTRACT_IDLE_SECONDS, MAX_EVENT_PAPER_COUNT, MAX_PRINT_LIMIT_PER_SESSION,
-  MAX_WATERMARK_OPACITY, MAX_WATERMARK_SCALE_PERCENT, MIN_ATTRACT_IDLE_SECONDS,
+  MAX_EVENT_PAPER_COUNT, MAX_PRINT_LIMIT_PER_SESSION,
+  MAX_WATERMARK_OPACITY, MAX_WATERMARK_SCALE_PERCENT,
   MIN_PRINT_LIMIT_PER_SESSION, MIN_WATERMARK_OPACITY, MIN_WATERMARK_SCALE_PERCENT,
 } from '../../shared/constants/limits';
-import type { AttractMedia } from '../../shared/types/attract';
 import type { ActiveEvent, EventSettings } from '../../shared/types/event';
-import { AttractMediaField } from './AttractMediaField';
 import { ConfirmAction } from './ConfirmAction';
 import { GuestLayoutField } from './GuestLayoutField';
 
@@ -21,7 +19,6 @@ export type EventSetupCardProps = {
   eventLogoDataUrl: string | null;
   eventMessage: string;
   templates: TemplateSummary[];
-  attractMedia: AttractMedia[];
   galleryPasswordDraft: string;
   galleryLink: string;
   busy: boolean;
@@ -36,9 +33,6 @@ export type EventSetupCardProps = {
   onGalleryPasswordChange: (value: string) => void;
   onShowGalleryLink: () => void;
   onRemoveGalleryPassword: () => void;
-  onPreviewAttract: () => void;
-  onAddAttractMedia: () => void;
-  onRemoveAttractMedia: (mediaId: string) => void;
   onChooseEventLogo: () => void;
   onExportEvent: () => void;
   onSaveEvent: () => void;
@@ -115,14 +109,6 @@ export function EventSetupCard(props: EventSetupCardProps): React.JSX.Element {
             <option value="boomerang">Boomerang of the burst</option>
             <option value="both">Both</option>
           </select></label>
-        </div>
-        <div className="attract-field">
-          <div className="attract-field-heading">
-            <label className="attract-toggle"><input type="checkbox" aria-label="Show attract screen when idle" checked={eventDraft.attractEnabled} onChange={(e) => props.onDraftChange({ ...eventDraft, attractEnabled: e.target.checked })} /> <span>Invite guests in on an idle attract screen</span></label>
-            <button type="button" className="secondary-button" onClick={props.onPreviewAttract} disabled={!event || props.busy || hasUnfinishedSessions}>Preview attract screen</button>
-          </div>
-          <label>Wait before showing it (seconds)<input aria-label="Attract screen idle seconds" type="number" min={MIN_ATTRACT_IDLE_SECONDS} max={MAX_ATTRACT_IDLE_SECONDS} value={eventDraft.attractIdleSeconds} disabled={!eventDraft.attractEnabled} onChange={(e) => props.onDraftChange({ ...eventDraft, attractIdleSeconds: Number(e.target.value) })} /></label>
-          <AttractMediaField media={eventDraft.id ? props.attractMedia : []} busy={props.busy} disabled={hasUnfinishedSessions || !eventDraft.id || !event} onAdd={props.onAddAttractMedia} onRemove={props.onRemoveAttractMedia} />
         </div>
         <GuestLayoutField templates={props.templates} defaultLayoutId={eventDraft.defaultLayoutId} offeredLayoutIds={eventDraft.offeredLayoutIds} onChange={(offeredLayoutIds) => props.onDraftChange({ ...eventDraft, offeredLayoutIds })} />
         <div className="event-logo-field">{eventLogoDataUrl ? <img src={eventLogoDataUrl} alt="Selected event logo preview" /> : <span>No logo selected</span>}<button type="button" className="secondary-button" onClick={props.onChooseEventLogo} disabled={hasUnfinishedSessions}>Choose PNG/JPEG logo</button><small>Files are copied locally; limit 5 MB.</small></div>

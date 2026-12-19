@@ -60,7 +60,6 @@ type UseSessionFlowOptions = {
   setAdminLocked: (locked: boolean) => void;
   setShowUnlock: (show: boolean) => void;
   setBoothMenuOpen: (open: boolean) => void;
-  setAttractVisible: (visible: boolean) => void;
   setGalleryBusy: (busy: boolean) => void;
 };
 
@@ -79,7 +78,7 @@ export function useSessionFlow(options: UseSessionFlowOptions) {
     loadLayoutDocument, sendPrintJob, onResetPrintJobId, refreshUnfinishedSessions, refreshUploadQueue,
     setEvent, setSelectedLayoutId, setStatus, setErrorMessage, setPrintStatus,
     setQueueWarning,
-    setBoothMenuOpen, setAttractVisible, setGalleryBusy,
+    setBoothMenuOpen, setGalleryBusy,
   } = options;
 
   const sequenceCancelled = useRef(false);
@@ -686,9 +685,8 @@ export function useSessionFlow(options: UseSessionFlowOptions) {
     setShareSecondsLeft(SHARE_SECONDS);
     setGalleryBusy(false);
     setStatus(statusOverride ?? 'Camera is ready');
-    setAttractVisible(Boolean(event?.attractEnabled) && adminLockedRef.current);
     void refreshUnfinishedSessions();
-  }, [clearReviewUrls, event?.attractEnabled, onResetPrintJobId, refreshUnfinishedSessions, releaseBurst, setAttractVisible, setBoothMenuOpen, setErrorMessage, setGalleryBusy, setPrintStatus, setStatus]);
+  }, [clearReviewUrls, onResetPrintJobId, refreshUnfinishedSessions, releaseBurst, setBoothMenuOpen, setErrorMessage, setGalleryBusy, setPrintStatus, setStatus]);
 
   const returnToReadyRef = useRef(returnToReady);
   returnToReadyRef.current = returnToReady;

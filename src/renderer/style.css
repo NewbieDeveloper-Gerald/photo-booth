@@ -306,7 +306,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .confirm-question { color: var(--ink-soft); font-size: 12px; max-width: 30ch; }
 .retention-note { margin: 8px 0 0; color: var(--ink-faint); font-size: 12px; }
 
-.gallery-field, .watermark-field, .attract-field, .filter-field { grid-column: 1 / -1; display: grid; gap: 10px; padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--page); }
+.gallery-field, .watermark-field, .filter-field { grid-column: 1 / -1; display: grid; gap: 10px; padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--page); }
 .gallery-hint { margin: 2px 0 0; color: var(--ink-faint); font-size: 12px; }
 .gallery-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .gallery-field input[readonly] { font-size: 12px; color: var(--ink-muted); }
@@ -330,14 +330,6 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .print-queue-job.printing .print-queue-job-status { color: var(--accent); font-weight: 600; }
 .print-queue-job-attempts { color: var(--ink-faint); }
 .print-queue-cancel { height: 26px; padding: 0 10px; font-size: 11px; }
-
-.attract-field-heading { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; }
-.attract-media-list { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
-.attract-media-item { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--card); font-size: 12px; color: var(--ink-soft); }
-.attract-media-kind { padding: 2px 7px; border-radius: 4px; background: var(--inset); color: var(--ink-soft); font-size: 10px; font-weight: 600; }
-.attract-media-item.video .attract-media-kind { color: var(--ok); }
-.attract-media-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
-.attract-media-size { color: var(--ink-faint); }
 
 .filter-picker { margin: 0; }
 .filter-picker-title { margin: 0 0 8px; color: var(--ink-soft); font-size: 12px; font-weight: 650; }
@@ -423,21 +415,6 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .copy-stepper { display: inline-flex; align-items: center; gap: 6px; padding: 3px 6px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--inset); color: var(--ink); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .copy-stepper button { width: 26px; height: 26px; border: 1px solid var(--line); border-radius: 4px; background: var(--card); color: var(--ink); cursor: pointer; }
 .copy-stepper button:disabled { opacity: .4; cursor: not-allowed; }
-
-/* ───────────────────────────── Attract Screen ───────────────────────────── */
-
-.attract-screen { position: fixed; inset: 0; z-index: 30; display: flex; flex-direction: column; align-items: center; justify-content: center; overflow: hidden; background: var(--stage); cursor: pointer; outline: none; }
-.attract-media { position: absolute; inset: 0; display: grid; place-items: center; }
-.attract-media img, .attract-media video { max-width: 100%; max-height: 100%; object-fit: contain; opacity: .52; }
-.attract-layout { width: min(46vh, 420px); transform: rotate(-2deg); opacity: .9; box-shadow: 0 30px 80px var(--shadow-deep); }
-.attract-layout .layout-preview { width: 100%; height: auto; border-radius: var(--radius-sm); }
-.attract-blank { width: 60%; height: 40%; border: 1px dashed var(--booth-line); border-radius: var(--radius); }
-.attract-copy { position: relative; display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 32px 44px; text-align: center; background: radial-gradient(ellipse at 50% 50%, var(--scrim) 0%, var(--scrim) 60%, transparent 100%); }
-.attract-logo { max-height: 80px; max-width: 40vw; object-fit: contain; }
-.attract-event { margin: 0; font-size: 14px; font-weight: 600; letter-spacing: .04em; }
-.attract-copy h1 { margin: 0; max-width: 20ch; color: var(--on-stage); font-size: clamp(28px, 4.2vw, 52px); font-weight: 700; line-height: 1.08; letter-spacing: -.03em; }
-.attract-invite { margin: 10px 0 0; padding: 14px 32px; border: 0; border-radius: 999px; color: var(--booth-accent-ink); background: var(--booth-accent); font-size: 16px; font-weight: 700; }
-.attract-hint { margin: 0; color: var(--booth-ink-soft); font-size: 12px; letter-spacing: .08em; text-transform: uppercase; }
 
 /* ───────────────────────────── Kiosk Lock Overlay ───────────────────────────── */
 

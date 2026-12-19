@@ -11,7 +11,6 @@ import { templateToBooth } from './booth/booth-templates';
 import type { BoothGalleryItem } from './booth/booth-types';
 import { AdminSecurityCard } from './components/AdminSecurityCard';
 import { AnalyticsCard } from './components/AnalyticsCard';
-import { AttractScreen } from './components/AttractScreen';
 import { CameraSettingsCard } from './components/CameraSettingsCard';
 import { CameraSourceCard } from './components/CameraSourceCard';
 import { ConfirmAction } from './components/ConfirmAction';
@@ -33,10 +32,8 @@ import { TemplateEditor } from './components/TemplateEditor';
 import { UploadQueueCard } from './components/UploadQueueCard';
 import { UsbScreenCard } from './components/UsbScreenCard';
 import { useCameraController } from './hooks/useCameraController';
-import { useIdleTimeout } from './hooks/useIdleTimeout';
 import { useRemoteGuestSync } from './hooks/useRemoteGuestSync';
 import { useSessionFlow } from './hooks/useSessionFlow';
-import { loadAttractSlides, type AttractSlide } from './lib/attract-slides';
 import { playShutterSound } from './lib/booth-audio';
 import { isTypingTarget, matchHotkey } from './lib/hotkeys';
 import { boothLayoutChoices } from './lib/offered-layouts';
@@ -45,7 +42,6 @@ import { DEFAULT_ACCENT_COLOR, DEFAULT_PRIMARY_COLOR, DEFAULT_THANK_YOU_TEXT, DE
 import { MAX_DISK_WARNING_GB, PRINT_QUEUE_POLL_MS, UPLOAD_STATUS_POLL_MS } from '../shared/constants/limits';
 import { toErrorMessage } from '../shared/errors';
 import type { AdminPinAttempt } from '../shared/types/admin-pin';
-import type { AttractMedia } from '../shared/types/attract';
 import type { ActiveEvent, EventSettings } from '../shared/types/event';
 import type { RemoteCommand } from '../shared/types/remote-guest';
 import type { UnfinishedSession } from '../shared/types/session';
@@ -109,9 +105,6 @@ export function App(): React.JSX.Element {
   const [printSummary, setPrintSummary] = useState<PrintQueueSummary | null>(null);
   const [printerProfiles, setPrinterProfiles] = useState<PrinterProfile[]>([]);
   const [usbLink, setUsbLink] = useState<UsbLinkStatus | null>(null);
-  const [attractVisible, setAttractVisible] = useState(false);
-  const [attractMedia, setAttractMedia] = useState<AttractMedia[]>([]);
-  const [attractSlides, setAttractSlides] = useState<AttractSlide[]>([]);
   const [selectedFilterId, setSelectedFilterId] = useState<PhotoFilterId>('none');
   const [downloadBaseUrl, setDownloadBaseUrl] = useState('');
   const [selectedLayoutId, setSelectedLayoutId] = useState('double-strip-3');
@@ -206,7 +199,7 @@ export function App(): React.JSX.Element {
     loadLayoutDocument, sendPrintJob, onResetPrintJobId: resetPrintJobId, refreshUnfinishedSessions, refreshUploadQueue,
     setEvent, setSelectedLayoutId, setStatus, setErrorMessage, setPrintStatus,
     setQueueWarning, setAdminLocked, setShowUnlock,
-    setBoothMenuOpen, setAttractVisible, setGalleryBusy,
+    setBoothMenuOpen, setGalleryBusy,
   });
   clearCountdownRef.current = session.clearCountdown;
 
@@ -252,23 +245,6 @@ export function App(): React.JSX.Element {
     else if (job.status === 'failed') setPrintStatus(`Failed · ${job.error ?? 'printer error'}`);
     else setPrintStatus('Print cancelled.');
   }, [printJobId, printJobs]);
-
-  const releaseSlides = useRef<(() => void) | null>(null);
-  const refreshAttractMedia = useCallback(async (eventId?: string): Promise<void> => {
-    const bridge = window.photobooth;
-    if (!bridge || !eventId) { setAttractMedia([]); setAttractSlides([]); return; }
-    const listed = await bridge.listAttractMedia(eventId).catch(() => [] as AttractMedia[]);
-    setAttractMedia(listed);
-    const loaded = await loadAttractSlides(bridge, eventId, listed).catch(() => null);
-    releaseSlides.current?.();
-    releaseSlides.current = loaded?.release ?? null;
-    setAttractSlides(loaded?.slides ?? []);
-  }, []);
-
-  useEffect(() => {
-    void refreshAttractMedia(event?.id);
-    return () => { releaseSlides.current?.(); releaseSlides.current = null; };
-  }, [event?.id, refreshAttractMedia]);
 
   useEffect(() => {
     if (!window.photobooth || session.screen !== 'ready') return;
@@ -361,10 +337,6 @@ export function App(): React.JSX.Element {
   }, []);
 
   useEffect(() => window.photobooth?.onExitRequested(() => { setExitPrompt(true); setExitPin(''); setPinError(''); }), []);
-
-  const attractAllowed = session.screen === 'ready' && Boolean(event?.attractEnabled) && !attractVisible
-    && adminLocked && unfinishedSessions.length === 0 && !editorOpen && !exitPrompt && !helpOpen;
-  useIdleTimeout({ timeoutMs: (event?.attractIdleSeconds ?? 60) * 1000, enabled: attractAllowed, onIdle: () => setAttractVisible(true) });
 
   const loadEventBrand = async (active: ActiveEvent): Promise<void> => {
     setEvent(active); setEventDraft(active); setSelectedLayoutId(active.defaultLayoutId);
@@ -549,24 +521,6 @@ export function App(): React.JSX.Element {
     if (session.screen === 'ready' || session.screen === 'browse') void refreshBoothGallery();
   }, [session.screen, refreshBoothGallery]);
 
-  const handleAddAttractMedia = async (): Promise<void> => {
-    const bridge = window.photobooth;
-    if (!bridge || !event) return;
-    session.setBusy(true);
-    try { await bridge.addAttractMedia(event.id); await refreshAttractMedia(event.id); setEventMessage('Attract screen media updated. The loop is available on the idle screen.'); }
-    catch (error) { setEventMessage(toErrorMessage(error, 'Could not add that attract screen file.')); }
-    finally { session.setBusy(false); }
-  };
-
-  const handleRemoveAttractMedia = async (mediaId: string): Promise<void> => {
-    const bridge = window.photobooth;
-    if (!bridge || !event) return;
-    session.setBusy(true);
-    try { await bridge.removeAttractMedia(event.id, mediaId); await refreshAttractMedia(event.id); }
-    catch (error) { setEventMessage(toErrorMessage(error, 'Could not remove that attract screen file.')); }
-    finally { session.setBusy(false); }
-  };
-
   const saveDiskWarning = (): void => {
     const threshold = Number(diskWarningGB);
     if (!Number.isFinite(threshold) || threshold < 0 || threshold > MAX_DISK_WARNING_GB) { setDiskWarningGB('2'); return; }
@@ -748,7 +702,6 @@ export function App(): React.JSX.Element {
   });
 
   const handleRemoteCommand = (command: RemoteCommand): void => {
-    setAttractVisible(false);
     if (command.type === 'start') { session.handleStartSession({ fromRemote: true }); return; }
     if (command.type === 'selectTemplate') { void session.startSessionWithLayout(command.layoutId); return; }
     if (command.type === 'continue') { void session.handleContinue(); return; }
@@ -1039,7 +992,6 @@ export function App(): React.JSX.Element {
                 eventLogoDataUrl={eventLogoDataUrl}
                 eventMessage={eventMessage}
                 templates={templates}
-                attractMedia={attractMedia}
                 galleryPasswordDraft={galleryPasswordDraft}
                 galleryLink={galleryLink}
                 busy={session.busy}
@@ -1054,9 +1006,6 @@ export function App(): React.JSX.Element {
                 onGalleryPasswordChange={setGalleryPasswordDraft}
                 onShowGalleryLink={() => void handleShowGalleryLink()}
                 onRemoveGalleryPassword={() => void handleRemoveGalleryPassword()}
-                onPreviewAttract={() => setAttractVisible(true)}
-                onAddAttractMedia={() => void handleAddAttractMedia()}
-                onRemoveAttractMedia={(mediaId) => void handleRemoveAttractMedia(mediaId)}
                 onChooseEventLogo={() => void handleChooseEventLogo()}
                 onExportEvent={() => void handleExportEvent()}
                 onSaveEvent={() => void handleSaveEvent()} />
@@ -1213,16 +1162,6 @@ export function App(): React.JSX.Element {
           </div>
         </div> : <button type="button" className="kiosk-lock-button" aria-label="Operator unlock" onClick={() => { setShowUnlock(true); setPinError(''); }}>{ICON_LOCK}<span>Operator</span></button>}
       </div>}
-      {attractVisible && event && <AttractScreen
-        event={event}
-        logoDataUrl={eventLogoDataUrl}
-        slides={attractSlides}
-        layouts={layoutChoices.flatMap((choice) => {
-          const document = layoutDocuments[choice.id];
-          return document ? [{ id: choice.id, label: choice.name, document }] : [];
-        })}
-        onStart={() => setAttractVisible(false)}
-      />}
     </main>
   );
 }
