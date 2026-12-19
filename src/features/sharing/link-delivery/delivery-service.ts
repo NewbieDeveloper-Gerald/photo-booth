@@ -6,7 +6,7 @@ import { maskTarget, normaliseTarget } from './addresses';
 import { composeLinkMessage } from './message';
 import type { LinkChannel, LinkSender, SendLinkOutcome } from './types';
 
-/** A guest may mistype twice; after that the booth stops being an SMS machine for the public. */
+/** A guest may mistype twice; after that the booth throttles sends for this session. */
 export const MAX_SENDS_PER_SESSION = 3;
 export const SEND_WINDOW_MS = 10 * 60 * 1000;
 
@@ -38,7 +38,7 @@ export function clearLinkDeliveryThrottle(): void {
 export async function sendSessionLink(options: SendSessionLinkOptions): Promise<SendLinkOutcome> {
   const { userDataPath, sessionId, channel, target, baseUrl, sender, now = () => Date.now() } = options;
   if (!isSessionId(sessionId)) throw new Error('Invalid session');
-  if (channel !== 'email' && channel !== 'sms') throw new Error('Choose email or SMS');
+  if (channel !== 'email') throw new Error('Only email delivery is supported');
 
   // Validation happens before anything is looked up, so a typo never touches the database.
   const normalised = normaliseTarget(channel, target);

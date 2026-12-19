@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { LINK_CHANNEL_LABELS, type LinkChannel, type SendLinkOutcome } from '../../features/sharing';
+import type { LinkChannel, SendLinkOutcome } from '../../features/sharing';
 
 type SendLinkCardProps = {
   /** The QR picture for the guest link — it stays on screen while the guest types. */
@@ -12,18 +12,12 @@ type SendLinkCardProps = {
   onSend: (channel: LinkChannel, target: string) => Promise<SendLinkOutcome>;
 };
 
-const PLACEHOLDERS: Record<LinkChannel, string> = {
-  email: 'you@example.com',
-  sms: '+63 917 123 4567',
-};
-
 /**
- * The fallback to the QR code (F28): a guest can have the link texted or emailed instead of
+ * The fallback to the QR code (F28): a guest can have the link emailed instead of
  * scanning, while the QR keeps showing. The card never shows the typed address back once sent —
  * only a masked confirmation — and the booth keeps nothing.
  */
 export function SendLinkCard({ qrDataUrl, link, enabled, busy = false, onSend }: SendLinkCardProps): React.JSX.Element {
-  const [channel, setChannel] = useState<LinkChannel>('email');
   const [target, setTarget] = useState('');
   const [sending, setSending] = useState(false);
   const [status, setStatus] = useState('');
@@ -36,7 +30,7 @@ export function SendLinkCard({ qrDataUrl, link, enabled, busy = false, onSend }:
     setError('');
     setStatus('');
     try {
-      const outcome = await onSend(channel, target);
+      const outcome = await onSend('email', target);
       // The typed value is cleared as soon as it is sent: nothing lingers on the screen either.
       setTarget('');
       setStatus(`Sent to ${outcome.maskedTarget} · ${outcome.detail}`);
@@ -49,21 +43,13 @@ export function SendLinkCard({ qrDataUrl, link, enabled, busy = false, onSend }:
     <section className="recovery-card send-link-card" aria-label="Send the link">
       <div className="send-link-qr">
         {qrDataUrl ? <img src={qrDataUrl} alt="QR code for the guest download link" /> : <span className="queue-note">QR code unavailable</span>}
-        <span className="queue-note">Scan this, or have the link sent.</span>
+        <span className="queue-note">Scan this, or have the link emailed.</span>
       </div>
       <form className="send-link-form" onSubmit={(event) => void submit(event)}>
-        <strong>Send download link</strong>
-        <div className="send-link-channels" role="group" aria-label="Send by">
-          {(Object.keys(LINK_CHANNEL_LABELS) as LinkChannel[]).map((option) => (
-            <button key={option} type="button" className={`secondary-button ${channel === option ? 'selected' : ''}`}
-              aria-pressed={channel === option} onClick={() => { setChannel(option); setError(''); setStatus(''); }} disabled={!enabled || sending}>
-              {LINK_CHANNEL_LABELS[option]}
-            </button>
-          ))}
-        </div>
-        <label>Send to
-          <input aria-label="Send the link to" type={channel === 'email' ? 'email' : 'tel'} inputMode={channel === 'email' ? 'email' : 'tel'}
-            autoComplete="off" value={target} placeholder={PLACEHOLDERS[channel]} disabled={!enabled || sending}
+        <strong>Email download link</strong>
+        <label>Email address
+          <input aria-label="Send the link to" type="email" inputMode="email"
+            autoComplete="off" value={target} placeholder="you@example.com" disabled={!enabled || sending}
             onChange={(event) => setTarget(event.target.value)} />
         </label>
         <button type="submit" className="start-button" disabled={!enabled || sending || busy || !target.trim()}>
@@ -72,7 +58,7 @@ export function SendLinkCard({ qrDataUrl, link, enabled, busy = false, onSend }:
         {!enabled && <p className="queue-note">Sending the link is turned off for this event. Scan the QR code to download.</p>}
         {status && <p className="send-link-status" role="status">{status}</p>}
         {error && <p className="pin-error" role="alert">{error}</p>}
-        <p className="queue-note">The booth sends the link and keeps nothing: no address or number is stored.</p>
+        <p className="queue-note">The booth sends the link and keeps nothing: no email address is stored.</p>
         {link && <input className="remote-link" aria-label="Guest link" readOnly value={link} onFocus={(event) => event.currentTarget.select()} />}
       </form>
     </section>

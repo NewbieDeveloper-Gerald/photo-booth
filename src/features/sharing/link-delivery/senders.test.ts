@@ -4,7 +4,7 @@ import type { FetchLike } from './senders';
 import type { LinkDeliveryRequest } from './types';
 
 const request: LinkDeliveryRequest = {
-  channel: 'sms', to: '+639171234567', message: 'Gala Night: photos https://photos.example.com/d/token',
+  channel: 'email', to: 'guest@example.com', message: 'Your photos from Gala Night are ready to download:\nhttps://photos.example.com/d/token',
   link: 'https://photos.example.com/d/token', eventName: 'Gala Night',
 };
 
@@ -12,12 +12,11 @@ describe('link senders (F28)', () => {
   it('the demo sender counts sends and keeps nothing else', async () => {
     const sender = mockLinkSender();
     const first = await sender.send(request);
-    await sender.send({ ...request, channel: 'email', to: 'guest@example.com' });
+    await sender.send({ ...request, to: 'other@example.com' });
     expect(first.delivered).toBe(true);
     expect(first.detail).toContain('demo sender');
     expect(sender.sends).toBe(2);
-    // Nothing about the targets survives on the sender object.
-    expect(JSON.stringify(Object.keys(sender))).not.toContain('63917');
+    expect(JSON.stringify(Object.keys(sender))).not.toContain('guest@example.com');
   });
 
   it('posts the message to the operator gateway', async () => {
@@ -31,7 +30,7 @@ describe('link senders (F28)', () => {
     expect(url).toBe('https://gateway.example/send');
     expect(init.method).toBe('POST');
     expect(JSON.parse(init.body)).toEqual({
-      channel: 'sms', to: '+639171234567', message: request.message, link: request.link, eventName: 'Gala Night',
+      channel: 'email', to: 'guest@example.com', message: request.message, link: request.link, eventName: 'Gala Night',
     });
   });
 

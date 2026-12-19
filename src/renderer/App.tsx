@@ -502,7 +502,7 @@ export function App(): React.JSX.Element {
     return window.photobooth.sendSessionLink(session.sessionId, channel, target);
   };
 
-  const sendLinkFor = async (targetSession: string, channel: 'email' | 'sms', target: string): Promise<void> => {
+  const sendLinkFor = async (targetSession: string, channel: 'email', target: string): Promise<void> => {
     if (!window.photobooth) throw new Error('Sending the link needs the desktop app.');
     const outcome = await window.photobooth.sendSessionLink(targetSession, channel, target);
     session.setShareStatus(`Sent to ${outcome.maskedTarget} · ${outcome.detail}`);

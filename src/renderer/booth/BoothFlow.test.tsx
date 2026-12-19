@@ -120,7 +120,7 @@ describe('booth flow (six screens)', () => {
     expect(screen.getByRole('status')).toBeDefined();
   });
 
-  it('SHARES and prints: Email, SMS and Print all reach the app, Done returns to Start', async () => {
+  it('SHARES and prints: Email and Print reach the app, Done returns to Start', async () => {
     const onPrint = vi.fn();
     const onSendLink = vi.fn(async () => undefined);
     const onDone = vi.fn();
@@ -140,11 +140,12 @@ describe('booth flow (six screens)', () => {
     expect(onDone).toHaveBeenCalled();
   });
 
-  it('refuses to send a link to something that is not an address', () => {
+  it('refuses to send a link to something that is not an email address', () => {
     const onSendLink = vi.fn(async () => undefined);
     render(<BoothFlow {...props({ screen: 'share', finishedUrl: 'blob:finished', onSendLink })} />);
-    fireEvent.click(screen.getByRole('button', { name: 'SMS' }));
-    fireEvent.change(screen.getByLabelText('Mobile number'), { target: { value: '12' } });
+    expect(screen.queryByRole('button', { name: 'SMS' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Email' }));
+    fireEvent.change(screen.getByLabelText('Email address'), { target: { value: 'not-an-email' } });
     expect((screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement).disabled).toBe(true);
   });
 

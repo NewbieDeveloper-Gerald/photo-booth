@@ -14,7 +14,7 @@ export function mockLinkSender(): LinkSender & { sends: number } {
       sends += 1;
       return {
         delivered: true,
-        detail: 'Handed to the demo sender — connect an email/SMS gateway to really deliver it.',
+        detail: 'Handed to the demo sender — connect an email gateway to really deliver it.',
       };
     },
   };
@@ -24,7 +24,7 @@ export type FetchLike = (url: string, init: { method: string; headers: Record<st
 
 /**
  * The seam made usable without a service account: the operator points the booth at their own
- * gateway (a small HTTP service that talks to their email/SMS provider) and it receives
+ * gateway (a small HTTP service that talks to their email provider) and it receives
  * `{ channel, to, message, link, eventName }`. The booth still keeps nothing afterwards.
  */
 export function webhookLinkSender(url: string, fetchImpl: FetchLike): LinkSender {

@@ -1,19 +1,18 @@
 /** How the guest asked to receive the link (F28). */
-export type LinkChannel = 'email' | 'sms';
+export type LinkChannel = 'email';
 
 export const LINK_CHANNEL_LABELS: Record<LinkChannel, string> = {
   email: 'Email',
-  sms: 'SMS',
 };
 
 /**
- * The payment-style seam for sending (F28): the booth composes a message and hands it to one of
- * these. A real email/SMS provider or an operator's own gateway plugs in here without the booth
+ * The seam for sending (F28): the booth composes a message and hands it to one of
+ * these. A real email provider or an operator's own gateway plugs in here without the booth
  * ever keeping the address.
  */
 export type LinkDeliveryRequest = {
   channel: LinkChannel;
-  /** The address or number, used for this one send and then dropped. */
+  /** The email address, used for this one send and then dropped. */
   to: string;
   /** The message body the guest will read; carries the link and the expiry. */
   message: string;
@@ -37,7 +36,7 @@ export type LinkSender = {
 /** What the renderer gets back: a confirmation, never the address itself. */
 export type SendLinkOutcome = {
   channel: LinkChannel;
-  /** Masked target, e.g. "j•••@example.com" or "+63 ••• 4567". */
+  /** Masked target, e.g. "j•••@example.com". */
   maskedTarget: string;
   detail: string;
 };

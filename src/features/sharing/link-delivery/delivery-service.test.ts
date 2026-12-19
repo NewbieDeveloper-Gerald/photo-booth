@@ -13,7 +13,6 @@ import type { LinkDeliveryRequest, LinkSender } from './types';
 const directories: string[] = [];
 const BASE_URL = 'https://photos.example.com';
 const EMAIL = 'maria.santos@example.com';
-const PHONE = '+639171234567';
 
 afterEach(() => { for (const directory of directories.splice(0)) fs.rmSync(directory, { recursive: true, force: true }); });
 beforeEach(() => { clearLinkDeliveryThrottle(); });
@@ -48,7 +47,7 @@ function setup(options: { sendLinkEnabled?: boolean; completed?: boolean; token?
 }
 
 describe('sending the link to a guest (F28)', () => {
-  it('sends the finished link by email and by SMS, and reports only a masked target', async () => {
+  it('sends the finished link by email and reports only a masked target', async () => {
     const { directory, sessionId } = setup();
     const sender = recordingSender();
     const email = await sendSessionLink({ userDataPath: directory, sessionId, channel: 'email', target: `  ${EMAIL} `, baseUrl: BASE_URL, sender });
@@ -58,34 +57,22 @@ describe('sending the link to a guest (F28)', () => {
     expect(sender.requests[0]).toMatchObject({ channel: 'email', to: EMAIL, eventName: 'Gala Night' });
     expect(sender.requests[0]!.message).toContain('Your photos from Gala Night are ready to download:');
     expect(sender.requests[0]!.link).toMatch(/^https:\/\/photos\.example\.com\/d\/[A-Za-z0-9_-]{22}$/);
-
-    const sms = await sendSessionLink({ userDataPath: directory, sessionId, channel: 'sms', target: PHONE, baseUrl: BASE_URL, sender });
-    expect(sms.channel).toBe('sms');
-    expect(sms.maskedTarget.startsWith('+63 ')).toBe(true);
-    expect(sender.requests[1]!.to).toBe(PHONE);
-    expect(sender.requests[1]!.message.startsWith('Gala Night: your photobooth photos are here ')).toBe(true);
   });
 
-  it('keeps no address, number or token in the booth’s files', async () => {
+  it('keeps no email address in the booth’s files', async () => {
     const { directory, sessionId } = setup({ token: 'abcdefghijklmnopqrstuv' });
     const sender = recordingSender();
     await sendSessionLink({ userDataPath: directory, sessionId, channel: 'email', target: EMAIL, baseUrl: BASE_URL, sender });
-    await sendSessionLink({ userDataPath: directory, sessionId, channel: 'sms', target: PHONE, baseUrl: BASE_URL, sender });
 
-    // The database file itself must not contain either target — not in a row, not in a setting.
     const bytes = fs.readFileSync(path.join(directory, 'photobooth.sqlite')).toString('latin1');
     expect(bytes).not.toContain(EMAIL);
     expect(bytes).not.toContain('maria.santos');
-    expect(bytes).not.toContain(PHONE);
-    expect(bytes).not.toContain('639171234567');
     const database = new Database(path.join(directory, 'photobooth.sqlite'), { readonly: true });
     try {
       const tables = (database.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as Array<{ name: string }>).map((row) => row.name);
       const dump = tables.map((table) => JSON.stringify(database.prepare(`SELECT * FROM ${table}`).all())).join('\n');
       expect(dump).not.toContain(EMAIL);
-      expect(dump).not.toContain(PHONE);
     } finally { database.close(); }
-    // Nothing on the settings side either.
     expect(fs.readdirSync(directory).filter((file) => file.endsWith('.json')).map((file) => fs.readFileSync(path.join(directory, file), 'utf8')).join('')).not.toContain(EMAIL);
   });
 
@@ -97,14 +84,14 @@ describe('sending the link to a guest (F28)', () => {
     expect(sender.requests).toHaveLength(0);
   });
 
-  it('refuses an unfinished session and a target that is not an address', async () => {
+  it('refuses an unfinished session, unsupported channel, and invalid email', async () => {
     const { directory, sessionId } = setup({ completed: false });
     const sender = recordingSender();
     await expect(sendSessionLink({ userDataPath: directory, sessionId, channel: 'email', target: EMAIL, baseUrl: BASE_URL, sender }))
       .rejects.toThrow('once the session is finished');
     await expect(sendSessionLink({ userDataPath: directory, sessionId, channel: 'sms', target: EMAIL, baseUrl: BASE_URL, sender }))
-      .rejects.toThrow('digits only');
-    await expect(sendSessionLink({ userDataPath: directory, sessionId: 'nope', channel: 'sms', target: PHONE, baseUrl: BASE_URL, sender }))
+      .rejects.toThrow('Only email delivery is supported');
+    await expect(sendSessionLink({ userDataPath: directory, sessionId: 'nope', channel: 'email', target: EMAIL, baseUrl: BASE_URL, sender }))
       .rejects.toThrow('Invalid session');
     expect(sender.requests).toHaveLength(0);
   });
@@ -121,19 +108,19 @@ describe('sending the link to a guest (F28)', () => {
     expect(freshSender.requests[0]!.link).toMatch(/^https:\/\/photos\.example\.com\/d\/[A-Za-z0-9_-]{22}$/);
   });
 
-  it('stops one guest turning the booth into an SMS machine', async () => {
+  it('throttles repeated sends for one session', async () => {
     const { directory, sessionId } = setup();
     const sender = recordingSender();
     let clock = 1_700_000_000_000;
     const now = (): number => clock;
     for (let send = 0; send < MAX_SENDS_PER_SESSION; send += 1) {
-      await sendSessionLink({ userDataPath: directory, sessionId, channel: 'sms', target: PHONE, baseUrl: BASE_URL, sender, now });
+      await sendSessionLink({ userDataPath: directory, sessionId, channel: 'email', target: EMAIL, baseUrl: BASE_URL, sender, now });
     }
-    await expect(sendSessionLink({ userDataPath: directory, sessionId, channel: 'sms', target: PHONE, baseUrl: BASE_URL, sender, now }))
+    await expect(sendSessionLink({ userDataPath: directory, sessionId, channel: 'email', target: EMAIL, baseUrl: BASE_URL, sender, now }))
       .rejects.toThrow('Too many sends for this session');
     // Ten minutes later the guest may try again.
     clock += 10 * 60 * 1000;
-    await expect(sendSessionLink({ userDataPath: directory, sessionId, channel: 'sms', target: PHONE, baseUrl: BASE_URL, sender, now })).resolves.toBeDefined();
+    await expect(sendSessionLink({ userDataPath: directory, sessionId, channel: 'email', target: EMAIL, baseUrl: BASE_URL, sender, now })).resolves.toBeDefined();
     expect(sender.requests).toHaveLength(MAX_SENDS_PER_SESSION + 1);
   });
 

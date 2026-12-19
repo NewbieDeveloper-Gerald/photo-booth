@@ -39,7 +39,7 @@ export type BoothFlowProps = {
   onNext: () => void;
   onDone: () => void;
   onPrint: (sessionId: string, copies?: number) => void;
-  onSendLink: (sessionId: string, channel: 'email' | 'sms', target: string) => Promise<void>;
+  onSendLink: (sessionId: string, channel: 'email', target: string) => Promise<void>;
   onOpenBrowse: () => void;
   onCloseBrowse: () => void;
   onOpenSettings: () => void;
@@ -48,7 +48,7 @@ export type BoothFlowProps = {
   reviewPhotos?: Array<{ slotNumber: number; url: string }>;
   onRetakeSlot?: (slotNumber: number) => void;
   onContinueReview?: () => void;
-  /** When false, hides Email and SMS link actions on Share and Browse screens. */
+  /** When false, hides Email link action on Share and Browse screens. */
   sendLinkEnabled?: boolean;
   /** Optional look/filter picker rendered on the Template screen when enabled for the event. */
   filterPicker?: React.ReactNode;
@@ -76,12 +76,6 @@ const ICON_MAIL = (
   <svg viewBox="0 0 32 24" aria-hidden="true" focusable="false">
     <rect x="1.5" y="1.5" width="29" height="21" rx="3" fill="none" stroke="currentColor" strokeWidth="2.4" />
     <path d="m3 4 13 9 13-9" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinejoin="round" />
-  </svg>
-);
-
-const ICON_CHAT = (
-  <svg viewBox="0 0 32 30" aria-hidden="true" focusable="false">
-    <path d="M4 4h24a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H14l-7 6v-6H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinejoin="round" />
   </svg>
 );
 
@@ -405,43 +399,34 @@ function ProcessingScreen({ busy }: { busy: boolean }): React.JSX.Element {
 /** How long the Share screen waits before it goes back to Start. One number, one place. */
 export const SHARE_SECONDS = 30;
 
-type ContactPromptProps = {
-  channel: 'email' | 'sms';
+type EmailPromptProps = {
   busy: boolean;
   error: string;
   onCancel: () => void;
   onSubmit: (value: string) => void;
 };
 
-function isValidSmsInput(raw: string): boolean {
-  const trimmed = raw.trim();
-  if (!/^\+?[0-9\s().-]+$/.test(trimmed)) return false;
-  const digits = trimmed.replace(/\D/g, '');
-  return digits.length >= 8 && digits.length <= 15;
-}
-
-/** Email or phone, on a keyboard a guest can actually use: big field, one button, one way back. */
-function ContactPrompt({ channel, busy, error, onCancel, onSubmit }: ContactPromptProps): React.JSX.Element {
+/** Email prompt on a keyboard a guest can actually use: big field, one button, one way back. */
+function EmailPrompt({ busy, error, onCancel, onSubmit }: EmailPromptProps): React.JSX.Element {
   const [value, setValue] = useState('');
-  const label = channel === 'email' ? 'Email address' : 'Mobile number';
-  const valid = channel === 'email' ? /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(value.trim()) : isValidSmsInput(value);
+  const valid = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(value.trim());
   return (
-    <div className="booth-dialog-backdrop" role="dialog" aria-modal="true" aria-label={`Send the photo by ${channel === 'email' ? 'email' : 'SMS'}`}>
+    <div className="booth-dialog-backdrop" role="dialog" aria-modal="true" aria-label="Send the photo by email">
       <form
         className="booth-dialog"
         onSubmit={(event) => { event.preventDefault(); if (valid && !busy) onSubmit(value.trim()); }}
       >
-        <h2>{channel === 'email' ? 'Where should we email it?' : 'Which number should get it?'}</h2>
+        <h2>Where should we email it?</h2>
         <label>
-          {label}
+          Email address
           <input
             autoFocus
-            type={channel === 'email' ? 'email' : 'tel'}
-            inputMode={channel === 'email' ? 'email' : 'tel'}
+            type="email"
+            inputMode="email"
             value={value}
             onChange={(event) => setValue(event.target.value)}
-            placeholder={channel === 'email' ? 'name@example.com' : '+63 900 000 0000'}
-            aria-label={label}
+            placeholder="name@example.com"
+            aria-label="Email address"
           />
         </label>
         {error && <p className="booth-error" role="alert">{error}</p>}
@@ -469,14 +454,14 @@ type ShareScreenProps = {
   animationUrl?: string | null;
   shareFilterPicker?: React.ReactNode;
   onPrint: (sessionId: string, copies?: number) => void;
-  onSendLink: (sessionId: string, channel: 'email' | 'sms', target: string) => Promise<void>;
+  onSendLink: (sessionId: string, channel: 'email', target: string) => Promise<void>;
   onDone: () => void;
   onPromptOpenChange?: (open: boolean) => void;
 };
 
-/** Share + print: the finished layout, the three things a guest actually wants, and a way out. */
+/** Share + print: the finished layout, email & print actions, and a way out. */
 function ShareScreen(props: ShareScreenProps): React.JSX.Element {
-  const [channel, setChannel] = useState<'email' | 'sms' | null>(null);
+  const [emailPromptOpen, setEmailPromptOpen] = useState(false);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
   const [copies, setCopies] = useState(1);
@@ -484,9 +469,9 @@ function ShareScreen(props: ShareScreenProps): React.JSX.Element {
   const { onPromptOpenChange } = props;
 
   useEffect(() => {
-    onPromptOpenChange?.(channel !== null);
+    onPromptOpenChange?.(emailPromptOpen);
     return () => { onPromptOpenChange?.(false); };
-  }, [channel, onPromptOpenChange]);
+  }, [emailPromptOpen, onPromptOpenChange]);
 
   useEffect(() => {
     setCopies(1);
@@ -497,12 +482,11 @@ function ShareScreen(props: ShareScreenProps): React.JSX.Element {
   }, [props.sessionId, props.animationUrl]);
 
   const send = async (target: string): Promise<void> => {
-    if (!channel) return;
     setSending(true);
     setError('');
     try {
-      await props.onSendLink(props.sessionId, channel, target);
-      setChannel(null);
+      await props.onSendLink(props.sessionId, 'email', target);
+      setEmailPromptOpen(false);
     } catch (sendError) {
       setError(sendError instanceof Error ? sendError.message : 'It could not be sent. Ask the operator.');
     } finally {
@@ -556,14 +540,11 @@ function ShareScreen(props: ShareScreenProps): React.JSX.Element {
         {props.shareFilterPicker && <div className="booth-share-filters">{props.shareFilterPicker}</div>}
       </div>
       <div className="booth-share-actions">
-        {props.sendLinkEnabled && <>
-          <button type="button" className="booth-action" onClick={() => setChannel('email')} disabled={props.busy}>
+        {props.sendLinkEnabled && (
+          <button type="button" className="booth-action" onClick={() => setEmailPromptOpen(true)} disabled={props.busy}>
             <span className="booth-action-dot mail">{ICON_MAIL}</span><span>Email</span>
           </button>
-          <button type="button" className="booth-action" onClick={() => setChannel('sms')} disabled={props.busy}>
-            <span className="booth-action-dot sms">{ICON_CHAT}</span><span>SMS</span>
-          </button>
-        </>}
+        )}
         <div className="booth-print-group">
           <button type="button" className="booth-action" onClick={handlePrint} disabled={props.busy}>
             <span className="booth-action-dot print">{ICON_PRINT}</span><span>Print</span>
@@ -602,12 +583,11 @@ function ShareScreen(props: ShareScreenProps): React.JSX.Element {
         {props.shareStatus && <p>{props.shareStatus}</p>}
         {props.message && <p className="booth-error" role="alert">{props.message}</p>}
       </div>
-      {channel && (
-        <ContactPrompt
-          channel={channel}
+      {emailPromptOpen && (
+        <EmailPrompt
           busy={sending}
           error={error}
-          onCancel={() => { setChannel(null); setError(''); }}
+          onCancel={() => { setEmailPromptOpen(false); setError(''); }}
           onSubmit={(value) => void send(value)}
         />
       )}
@@ -626,25 +606,25 @@ type BrowseScreenProps = {
   message: string;
   onBack: () => void;
   onPrint: (sessionId: string) => void;
-  onSendLink: (sessionId: string, channel: 'email' | 'sms', target: string) => Promise<void>;
+  onSendLink: (sessionId: string, channel: 'email', target: string) => Promise<void>;
 };
 
 /** Browse: every finished layout of this event, newest first, five across. */
 function BrowseScreen({ eventName, gallery, galleryBusy, busy, sendLinkEnabled, printStatus, shareStatus, message, onBack, onPrint, onSendLink }: BrowseScreenProps): React.JSX.Element {
   const [open, setOpen] = useState<BoothGalleryItem | null>(null);
-  const [channel, setChannel] = useState<'email' | 'sms' | null>(null);
+  const [emailPromptOpen, setEmailPromptOpen] = useState(false);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
   const [sentNote, setSentNote] = useState('');
 
   const send = async (target: string): Promise<void> => {
-    if (!channel || !open) return;
+    if (!open) return;
     setSending(true);
     setError('');
     try {
-      await onSendLink(open.sessionId, channel, target);
-      setSentNote(channel === 'email' ? 'Email link sent.' : 'SMS link sent.');
-      setChannel(null);
+      await onSendLink(open.sessionId, 'email', target);
+      setSentNote('Email link sent.');
+      setEmailPromptOpen(false);
     } catch (sendError) {
       setError(sendError instanceof Error ? sendError.message : 'It could not be sent.');
     } finally {
@@ -675,16 +655,15 @@ function BrowseScreen({ eventName, gallery, galleryBusy, busy, sendLinkEnabled, 
             {(sentNote || printStatus || shareStatus) && <p className="booth-hint" role="status">{sentNote || [printStatus, shareStatus].filter(Boolean).join(' · ')}</p>}
             {message && <p className="booth-error" role="alert">{message}</p>}
             <div className="booth-dialog-actions">
-              <button type="button" className="booth-secondary" onClick={() => { setOpen(null); setChannel(null); setSentNote(''); }}>Close</button>
-              {sendLinkEnabled && <>
-                <button type="button" className="booth-secondary" onClick={() => setChannel('email')} disabled={busy}>Email</button>
-                <button type="button" className="booth-secondary" onClick={() => setChannel('sms')} disabled={busy}>SMS</button>
-              </>}
+              <button type="button" className="booth-secondary" onClick={() => { setOpen(null); setEmailPromptOpen(false); setSentNote(''); }}>Close</button>
+              {sendLinkEnabled && (
+                <button type="button" className="booth-secondary" onClick={() => setEmailPromptOpen(true)} disabled={busy}>Email</button>
+              )}
               <button type="button" className="booth-primary" onClick={() => onPrint(open.sessionId)} disabled={busy}>Print</button>
             </div>
           </div>
-          {channel && (
-            <ContactPrompt channel={channel} busy={sending} error={error} onCancel={() => { setChannel(null); setError(''); }} onSubmit={(value) => void send(value)} />
+          {emailPromptOpen && (
+            <EmailPrompt busy={sending} error={error} onCancel={() => { setEmailPromptOpen(false); setError(''); }} onSubmit={(value) => void send(value)} />
           )}
         </div>
       )}
